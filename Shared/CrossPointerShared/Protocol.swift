@@ -356,31 +356,33 @@ public class MessageParser {
         // Need at least header
         guard buffer.count >= headerSize else { return .incomplete }
 
-        // Parse header
+        // Parse header (always index from startIndex in case buffer was sliced)
         let magic = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self).littleEndian }
         guard magic == 0x43505850 else {
             // Try to find next magic byte
             if let magicIndex = findMagicByte() {
-                buffer.removeFirst(magicIndex)
+                buffer = Data(buffer.dropFirst(magicIndex))
                 return parseNext()
             }
             buffer.removeAll()
             return .error("Invalid header magic")
         }
 
-        let version = buffer[4]
+        let version = buffer[buffer.startIndex + 4]
         guard version == PROTOCOL_VERSION else { return .error("Version mismatch") }
 
-        let messageType = MessageType(rawValue: buffer[5]) ?? .error
+        let messageType = MessageType(rawValue: buffer[buffer.startIndex + 5]) ?? .error
         let payloadLength = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self).littleEndian }
         let sequenceNumber = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self).littleEndian }
 
         let totalSize = headerSize + Int(payloadLength)
         guard buffer.count >= totalSize else { return .incomplete }
 
-        // Extract payload
-        let payload = buffer.subdata(in: headerSize..<totalSize)
-        buffer.removeFirst(totalSize)
+        // Extract payload and reset buffer startIndex to 0
+        let payloadStart = buffer.startIndex + headerSize
+        let payloadEnd = buffer.startIndex + totalSize
+        let payload = Data(buffer[payloadStart..<payloadEnd])
+        buffer = Data(buffer.dropFirst(totalSize))
 
         let header = MessageHeader(messageType: messageType, payloadLength: payloadLength, sequenceNumber: sequenceNumber, timestamp: 0)
         return .complete(payload, header)
@@ -388,11 +390,13 @@ public class MessageParser {
 
     private func findMagicByte() -> Int? {
         let magicBytes: [UInt8] = [0x50, 0x58, 0x50, 0x43]  // Little-endian "CPXP"
-        for i in 0..<buffer.count - 3 {
-            if buffer[i] == magicBytes[0] &&
-               buffer[i+1] == magicBytes[1] &&
-               buffer[i+2] == magicBytes[2] &&
-               buffer[i+3] == magicBytes[3] {
+        guard buffer.count >= 4 else { return nil }
+        let base = buffer.startIndex
+        for i in 0...(buffer.count - 4) {
+            if buffer[base + i] == magicBytes[0] &&
+               buffer[base + i + 1] == magicBytes[1] &&
+               buffer[base + i + 2] == magicBytes[2] &&
+               buffer[base + i + 3] == magicBytes[3] {
                 return i
             }
         }
