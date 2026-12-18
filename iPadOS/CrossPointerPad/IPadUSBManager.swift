@@ -332,7 +332,7 @@ class IPadUSBManager: ObservableObject {
     }
 
     private func handleInputEvent(_ payload: Data) {
-        guard payload.count >= 20 else { return }
+        guard payload.count >= InputEventPayload.size else { return }
 
         let event = InputEventPayload.fromData(payload)
         ownershipManager?.handleInputEvent(event)

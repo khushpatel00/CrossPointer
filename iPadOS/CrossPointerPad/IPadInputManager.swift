@@ -331,16 +331,18 @@ class IPadInputManager: ObservableObject {
     // MARK: - Coordinate Mapping
 
     private func mapX(_ x: UInt16) -> UInt16 {
-        if macScreenWidth == 0 { return x }
+        guard screenWidth > 0 else { return x }
+        if macScreenWidth == 0 { return UInt16(min(max(Double(x), 0), Double(screenWidth - 1))) }
         let ratio = Double(x) / Double(macScreenWidth)
         let mapped = ratio * Double(screenWidth)
         return UInt16(min(max(mapped, 0), Double(screenWidth - 1)))
     }
 
     private func mapY(_ y: UInt16) -> UInt16 {
-        if macScreenHeight == 0 { return y }
+        guard screenHeight > 0 else { return y }
+        if macScreenHeight == 0 { return UInt16(min(max(Double(y), 0), Double(screenHeight - 1))) }
         // Flip Y: macOS origin is bottom-left, iOS is top-left
-        let flippedY = Double(macScreenHeight - 1 - y)
+        let flippedY = max(0.0, Double(macScreenHeight) - 1.0 - Double(y))
         let ratio = flippedY / Double(macScreenHeight)
         let mapped = ratio * Double(screenHeight)
         return UInt16(min(max(mapped, 0), Double(screenHeight - 1)))

@@ -258,11 +258,10 @@ class OwnershipManager: ObservableObject {
     
     private func mapY(_ y: UInt16) -> UInt16 {
         if iPadScreenHeight == 0 || macScreenHeight == 0 { return y }
-        // Note: macOS origin is bottom-left, iOS origin is top-left
-        // We need to flip Y coordinate
-        let flippedY = Double(macScreenHeight - 1 - y)
+        // Flip Y coordinate safely in Double to avoid UInt16 underflow
+        let flippedY = max(0.0, Double(macScreenHeight) - 1.0 - Double(y))
         let mapped = flippedY * scaleY
-        let result = Double(iPadScreenHeight - 1) - mapped
+        let result = Double(iPadScreenHeight) - 1.0 - mapped
         return UInt16(min(max(result, 0), Double(iPadScreenHeight - 1)))
     }
     

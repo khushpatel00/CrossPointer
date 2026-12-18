@@ -264,22 +264,20 @@ class MacInputManager: ObservableObject {
     // MARK: - Mouse Event Processing
     
     private func handleMouseMove(_ event: NSEvent) {
-        let location = event.locationInWindow
-        // Convert to screen coordinates
-        let screenLocation = convertToScreenCoordinates(location)
+        let screenLocation = NSEvent.mouseLocation
+        let deltaX = Int16(clamping: Int(screenLocation.x - lastMouseLocation.x))
+        let deltaY = Int16(clamping: Int(screenLocation.y - lastMouseLocation.y))
         lastMousePosition = screenLocation
         lastMouseLocation = screenLocation
-        
-        // Calculate relative movement
-        let deltaX = Int16(screenLocation.x - lastMouseLocation.x)
-        let deltaY = Int16(screenLocation.y - lastMouseLocation.y)
-        
-        // Send to iPad via ownership manager
-        ownershipManager?.sendMouseMove(x: UInt16(screenLocation.x), y: UInt16(screenLocation.y), deltaX: deltaX, deltaY: deltaY)
+
+        let x = UInt16(clamping: Int(max(0, screenLocation.x)))
+        let y = UInt16(clamping: Int(max(0, screenLocation.y)))
+
+        ownershipManager?.sendMouseMove(x: x, y: y, deltaX: deltaX, deltaY: deltaY)
     }
     
     private func handleMouseButton(_ event: NSEvent) {
-        let location = convertToScreenCoordinates(event.locationInWindow)
+        let location = NSEvent.mouseLocation
         lastMousePosition = location
         
         let button: CGMouseButton
@@ -314,21 +312,25 @@ class MacInputManager: ObservableObject {
             mouseButtonsPressed.remove(button)
         }
         
-        ownershipManager?.sendMouseButton(button: button, pressed: isDown, x: UInt16(location.x), y: UInt16(location.y))
+        let x = UInt16(clamping: Int(max(0, location.x)))
+        let y = UInt16(clamping: Int(max(0, location.y)))
+        ownershipManager?.sendMouseButton(button: button, pressed: isDown, x: x, y: y)
     }
     
     private func handleScrollWheel(_ event: NSEvent) {
-        let location = convertToScreenCoordinates(event.locationInWindow)
+        let location = NSEvent.mouseLocation
         lastMousePosition = location
         
         // Scroll deltas
-        let deltaX = Int16(event.scrollingDeltaX * 100)  // Scale for precision
-        let deltaY = Int16(event.scrollingDeltaY * 100)
+        let deltaX = Int16(clamping: Int(event.scrollingDeltaX * 100))
+        let deltaY = Int16(clamping: Int(event.scrollingDeltaY * 100))
         
         // Check for momentum scrolling
         let isMomentum = !event.momentumPhase.isEmpty
         
-        ownershipManager?.sendScroll(deltaX: deltaX, deltaY: deltaY, x: UInt16(location.x), y: UInt16(location.y), isMomentum: isMomentum)
+        let x = UInt16(clamping: Int(max(0, location.x)))
+        let y = UInt16(clamping: Int(max(0, location.y)))
+        ownershipManager?.sendScroll(deltaX: deltaX, deltaY: deltaY, x: x, y: y, isMomentum: isMomentum)
     }
     
     // MARK: - Keyboard Event Processing

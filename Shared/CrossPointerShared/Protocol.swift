@@ -146,7 +146,7 @@ public struct InputEventPayload {
     public let keyCode: UInt16
     public let reserved: UInt16
 
-    public static let size = 20
+    public static let size = 18
 
     public func toData() -> Data {
         var data = Data()
@@ -164,8 +164,9 @@ public struct InputEventPayload {
 
     public static func fromData(_ data: Data) -> InputEventPayload? {
         guard data.count >= size else { return nil }
-        let eventType = InputEventType(rawValue: data[0]) ?? .mouseMove
-        let button = MouseButton(rawValue: data[1]) ?? .left
+        let base = data.startIndex
+        let eventType = InputEventType(rawValue: data[base]) ?? .mouseMove
+        let button = MouseButton(rawValue: data[base + 1]) ?? .left
         let x = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: UInt16.self).littleEndian }
         let y = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt16.self).littleEndian }
         let deltaX = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 6, as: Int16.self).littleEndian }
