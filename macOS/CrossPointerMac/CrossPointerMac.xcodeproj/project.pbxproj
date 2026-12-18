@@ -1,0 +1,331 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1A2B3C01 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C11 /* main.swift */; };
+		1A2B3C02 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C12 /* AppDelegate.swift */; };
+		1A2B3C03 /* MacInputManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C13 /* MacInputManager.swift */; };
+		1A2B3C04 /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C14 /* MainWindowView.swift */; };
+		1A2B3C05 /* OwnershipManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C15 /* OwnershipManager.swift */; };
+		1A2B3C06 /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C16 /* SettingsWindow.swift */; };
+		1A2B3C07 /* USBManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C17 /* USBManager.swift */; };
+		1A2B3C08 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C18 /* Protocol.swift */; };
+		1A2B3C09 /* USBTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C19 /* USBTransport.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1A2B3C11 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		1A2B3C12 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		1A2B3C13 /* MacInputManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacInputManager.swift; sourceTree = "<group>"; };
+		1A2B3C14 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
+		1A2B3C15 /* OwnershipManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnershipManager.swift; sourceTree = "<group>"; };
+		1A2B3C16 /* SettingsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
+		1A2B3C17 /* USBManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBManager.swift; sourceTree = "<group>"; };
+		1A2B3C18 /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Protocol.swift; path = ../../Shared/CrossPointerShared/Protocol.swift; sourceTree = "<group>"; };
+		1A2B3C19 /* USBTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = USBTransport.swift; path = ../../USBCommunication/USBTransport.swift; sourceTree = "<group>"; };
+		1A2B3C1A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		1A2B3C1B /* CrossPointerMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CrossPointerMac.entitlements; sourceTree = "<group>"; };
+		1A2B3C1C /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; name = module.modulemap; path = ../../USBCommunication/module.modulemap; sourceTree = "<group>"; };
+		1A2B3C1D /* CrossPointerMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CrossPointerMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1A2B3C20 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A2B3C21 /* Project Group */ = {
+			isa = PBXGroup;
+			children = (
+				1A2B3C22 /* CrossPointerMac */,
+				1A2B3C23 /* Shared */,
+				1A2B3C24 /* USBCommunication */,
+				1A2B3C25 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1A2B3C22 /* CrossPointerMac */ = {
+			isa = PBXGroup;
+			children = (
+				1A2B3C11 /* main.swift */,
+				1A2B3C12 /* AppDelegate.swift */,
+				1A2B3C13 /* MacInputManager.swift */,
+				1A2B3C14 /* MainWindowView.swift */,
+				1A2B3C15 /* OwnershipManager.swift */,
+				1A2B3C16 /* SettingsWindow.swift */,
+				1A2B3C17 /* USBManager.swift */,
+				1A2B3C1A /* Info.plist */,
+				1A2B3C1B /* CrossPointerMac.entitlements */,
+			);
+			sourceTree = "<group>";
+		};
+		1A2B3C23 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				1A2B3C18 /* Protocol.swift */,
+			);
+			name = Shared;
+			sourceTree = "<group>";
+		};
+		1A2B3C24 /* USBCommunication */ = {
+			isa = PBXGroup;
+			children = (
+				1A2B3C19 /* USBTransport.swift */,
+				1A2B3C1C /* module.modulemap */,
+			);
+			name = USBCommunication;
+			sourceTree = "<group>";
+		};
+		1A2B3C25 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1A2B3C1D /* CrossPointerMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1A2B3C30 /* CrossPointerMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A2B3C40 /* Build configuration list for PBXNativeTarget "CrossPointerMac" */;
+			buildPhases = (
+				1A2B3C31 /* Sources */,
+				1A2B3C20 /* Frameworks */,
+				1A2B3C32 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CrossPointerMac;
+			productName = CrossPointerMac;
+			productReference = 1A2B3C1D /* CrossPointerMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1A2B3C35 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					1A2B3C30 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 1A2B3C41 /* Build configuration list for PBXProject "CrossPointerMac" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1A2B3C21 /* Project Group */;
+			productRefGroup = 1A2B3C25 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1A2B3C30 /* CrossPointerMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1A2B3C32 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1A2B3C31 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A2B3C01 /* main.swift in Sources */,
+				1A2B3C02 /* AppDelegate.swift in Sources */,
+				1A2B3C03 /* MacInputManager.swift in Sources */,
+				1A2B3C04 /* MainWindowView.swift in Sources */,
+				1A2B3C05 /* OwnershipManager.swift in Sources */,
+				1A2B3C06 /* SettingsWindow.swift in Sources */,
+				1A2B3C07 /* USBManager.swift in Sources */,
+				1A2B3C08 /* Protocol.swift in Sources */,
+				1A2B3C09 /* USBTransport.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1A2B3C50 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		1A2B3C51 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		1A2B3C52 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CrossPointerMac.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+				);
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					/opt/homebrew/lib,
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/lib,
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.crosspointer.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../USBCommunication",
+					/opt/homebrew/include,
+				);
+			};
+			name = Debug;
+		};
+		1A2B3C53 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CrossPointerMac.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+				);
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					/opt/homebrew/lib,
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/lib,
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.crosspointer.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../USBCommunication",
+					/opt/homebrew/include,
+				);
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1A2B3C40 /* Build configuration list for PBXNativeTarget "CrossPointerMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A2B3C52 /* Debug */,
+				1A2B3C53 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A2B3C41 /* Build configuration list for PBXProject "CrossPointerMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A2B3C50 /* Debug */,
+				1A2B3C51 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 1A2B3C35 /* Project object */;
+}

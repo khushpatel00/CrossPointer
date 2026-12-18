@@ -1,0 +1,9 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+build/
+.theos/
+packages/
+*.deb
+iPadOS/CrossPointerPad/main
