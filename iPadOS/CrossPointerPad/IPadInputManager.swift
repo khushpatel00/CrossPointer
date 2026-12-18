@@ -8,7 +8,7 @@
 
 import Foundation
 import UIKit
-import ObjectiveC.runtime
+import Network
 
 // MARK: - Input Enabled State
 class IPadInputManager: ObservableObject {
@@ -42,11 +42,18 @@ class IPadInputManager: ObservableObject {
     private var smoothingEnabled = true
     private var lastCursorUpdateTime: CFTimeInterval = 0
 
+    // Local loopback IPC connection to CrossPointerTweak (SpringBoard)
+    private var tweakConnection: NWConnection?
+    private let ipcQueue = DispatchQueue(label: "com.crosspointer.ipad.tweakipc", qos: .userInteractive)
+    private let ipcMagic: UInt8 = 0xC9
+    private let ipcPort: UInt16 = 27016
+
     init() {
         screenWidth = UIScreen.main.bounds.width * UIScreen.main.scale
         screenHeight = UIScreen.main.bounds.height * UIScreen.main.scale
         currentCursorPosition = CGPoint(x: screenWidth / 2, y: screenHeight / 2)
         targetCursorPosition = currentCursorPosition
+        connectToTweak()
     }
 
     deinit {
@@ -184,19 +191,75 @@ class IPadInputManager: ObservableObject {
         notifyTweakInputStateChanged(enabled: false)
     }
 
-    private func notifyTweakInputStateChanged(enabled: Bool) {
-        // Communicate with the CrossPointerTweak running in SpringBoard
-        // This could be done via:
-        // 1. Local Unix domain socket
-        // 2. XPC connection
-        // 3. CFNotificationCenter (Darwin notifications)
-        // 4. Writing to a shared file
+    // MARK: - Tweak IPC (127.0.0.1:27016)
 
-        // For v0.1, we'll use a simple approach - the tweak listens on a local port
-        // or we use CFNotificationCenterDarwinNotify
-        let notificationName = "com.crosspointer.inputstate" as CFString
-        let userInfo = ["enabled": enabled] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+    private func connectToTweak() {
+        tweakConnection?.cancel()
+        let host = NWEndpoint.Host("127.0.0.1")
+        guard let port = NWEndpoint.Port(rawValue: ipcPort) else { return }
+        let conn = NWConnection(host: host, port: port, using: .tcp)
+        conn.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                self?.tweakConnection = nil
+            } else if case .cancelled = state {
+                self?.tweakConnection = nil
+            }
+        }
+        conn.start(queue: ipcQueue)
+        tweakConnection = conn
+    }
+
+    private func sendIPCFrame(command: UInt8, payload: Data) {
+        if tweakConnection == nil {
+            connectToTweak()
+        }
+        guard let conn = tweakConnection else { return }
+
+        let length = UInt16(payload.count)
+        var frame = Data(capacity: 4 + payload.count)
+        frame.append(ipcMagic)
+        frame.append(command)
+        frame.append(UInt8(length & 0xFF))
+        frame.append(UInt8((length >> 8) & 0xFF))
+        frame.append(payload)
+
+        conn.send(content: frame, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                conn.cancel()
+                self?.tweakConnection = nil
+            }
+        })
+    }
+
+    private func sendInputEvent(
+        eventType: InputEventType,
+        button: MouseButton = .left,
+        x: CGFloat = 0,
+        y: CGFloat = 0,
+        deltaX: Int16 = 0,
+        deltaY: Int16 = 0,
+        modifiers: UInt32 = 0,
+        keyCode: UInt16 = 0
+    ) {
+        var payload = Data(capacity: 18)
+        payload.append(eventType.rawValue)
+        payload.append(button.rawValue)
+        let ux = UInt16(clamping: Int(x))
+        let uy = UInt16(clamping: Int(y))
+        withUnsafeBytes(of: ux.littleEndian) { payload.append(contentsOf: $0) }
+        withUnsafeBytes(of: uy.littleEndian) { payload.append(contentsOf: $0) }
+        withUnsafeBytes(of: deltaX.littleEndian) { payload.append(contentsOf: $0) }
+        withUnsafeBytes(of: deltaY.littleEndian) { payload.append(contentsOf: $0) }
+        withUnsafeBytes(of: modifiers.littleEndian) { payload.append(contentsOf: $0) }
+        withUnsafeBytes(of: keyCode.littleEndian) { payload.append(contentsOf: $0) }
+        let reserved: UInt16 = 0
+        withUnsafeBytes(of: reserved.littleEndian) { payload.append(contentsOf: $0) }
+        sendIPCFrame(command: 0x02, payload: payload)
+    }
+
+    private func notifyTweakInputStateChanged(enabled: Bool) {
+        let payload = Data([enabled ? 1 : 0])
+        sendIPCFrame(command: 0x01, payload: payload)
     }
 
     private func startCursorUpdateTimer() {
@@ -241,14 +304,7 @@ class IPadInputManager: ObservableObject {
     }
 
     private func injectMouseMove(to position: CGPoint) {
-        // Post to tweak via notification or socket
-        // For now, we'll use the same notification mechanism
-        let notificationName = "com.crosspointer.mousemove" as CFString
-        let userInfo = [
-            "x": position.x,
-            "y": position.y
-        ] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+        sendInputEvent(eventType: .mouseMove, x: position.x, y: position.y)
     }
 
     private func moveCursorImmediately(to position: CGPoint) {
@@ -257,43 +313,19 @@ class IPadInputManager: ObservableObject {
     }
 
     private func injectMouseButton(button: MouseButton, pressed: Bool, at position: CGPoint) {
-        let notificationName = "com.crosspointer.mousebutton" as CFString
-        let userInfo = [
-            "button": button.rawValue,
-            "pressed": pressed,
-            "x": position.x,
-            "y": position.y
-        ] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+        sendInputEvent(eventType: pressed ? .mouseDown : .mouseUp, button: button, x: position.x, y: position.y)
     }
 
     private func injectScroll(deltaX: Int16, deltaY: Int16, at position: CGPoint) {
-        let notificationName = "com.crosspointer.scroll" as CFString
-        let userInfo = [
-            "deltaX": deltaX,
-            "deltaY": deltaY,
-            "x": position.x,
-            "y": position.y
-        ] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+        sendInputEvent(eventType: .scroll, x: position.x, y: position.y, deltaX: deltaX, deltaY: deltaY)
     }
 
     private func injectKeyEvent(keyCode: UInt16, pressed: Bool, modifiers: UInt32) {
-        let notificationName = "com.crosspointer.keyevent" as CFString
-        let userInfo = [
-            "keyCode": keyCode,
-            "pressed": pressed,
-            "modifiers": modifiers
-        ] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+        sendInputEvent(eventType: pressed ? .keyDown : .keyUp, modifiers: modifiers, keyCode: keyCode)
     }
 
     private func injectModifiersChanged(_ modifiers: UInt32) {
-        let notificationName = "com.crosspointer.modifiers" as CFString
-        let userInfo = [
-            "modifiers": modifiers
-        ] as CFDictionary
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(notificationName), nil, userInfo, true)
+        sendInputEvent(eventType: .modifiersChanged, modifiers: modifiers)
     }
 
     // MARK: - Coordinate Mapping

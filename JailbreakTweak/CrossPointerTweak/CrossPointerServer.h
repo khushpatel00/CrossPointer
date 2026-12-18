@@ -2,32 +2,21 @@
 //  CrossPointerServer.h
 //  CrossPointer Jailbreak Tweak
 //
-//  Server running on iPad to handle USB communication and input injection
+//  Local loopback IPC server (127.0.0.1:27016) receiving input events
+//  forwarded from CrossPointerPad.
 //
 
 #import <Foundation/Foundation.h>
-#import <IOKit/hid/IOHIDEventSystemClient.h>
-#import <IOKit/hid/IOHIDEventServiceClient.h>
-#import <IOKit/hid/IOHIDEventTypes.h>
-#import <Network/Network.h>
+#import <CoreGraphics/CoreGraphics.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Protocol definitions (must match Mac side)
-typedef NS_ENUM(uint8_t, CPMessageType) {
-    CPMessageTypeHandshake = 0x01,
-    CPMessageTypeHandshakeAck = 0x02,
-    CPMessageTypeInputEvent = 0x10,
-    CPMessageTypeCursorPosition = 0x11,
-    CPMessageTypeKeyboardEvent = 0x12,
-    CPMessageTypeScrollEvent = 0x13,
-    CPMessageTypeOwnershipRequest = 0x20,
-    CPMessageTypeOwnershipGrant = 0x21,
-    CPMessageTypeOwnershipRelease = 0x22,
-    CPMessageTypePing = 0xF0,
-    CPMessageTypePong = 0xF1,
-    CPMessageTypeDisconnect = 0xFF,
-    CPMessageTypeError = 0xFE
+#define CP_IPC_PORT 27016
+#define CP_IPC_MAGIC 0xC9
+
+typedef NS_ENUM(uint8_t, CPIPCCommand) {
+    CPIPCCommandSetActive = 0x01,
+    CPIPCCommandInputEvent = 0x02,
 };
 
 typedef NS_ENUM(uint8_t, CPInputEventType) {
@@ -49,7 +38,7 @@ typedef NS_ENUM(uint8_t, CPMouseButton) {
     CPMouseButton5 = 0x05
 };
 
-typedef struct {
+typedef struct __attribute__((packed)) {
     uint8_t eventType;
     uint8_t button;
     uint16_t x;
@@ -59,31 +48,17 @@ typedef struct {
     uint32_t modifiers;
     uint16_t keyCode;
     uint16_t reserved;
-} __attribute__((packed)) CPInputEventPayload;
-
-@protocol CrossPointerServerDelegate <NSObject>
-@optional
-- (void)crossPointerServerDidConnect:(CrossPointerServer *)server;
-- (void)crossPointerServerDidDisconnect:(CrossPointerServer *)server error:(NSError *)error;
-- (void)crossPointerServer:(CrossPointerServer *)server ownershipChanged:(BOOL)ownedByMac;
-@end
+} CPInputEventPayload;
 
 @interface CrossPointerServer : NSObject
 
 + (instancetype)sharedInstance;
 
-@property (nonatomic, weak) id<CrossPointerServerDelegate> delegate;
 @property (nonatomic, readonly) BOOL isRunning;
 @property (nonatomic, readonly) BOOL isInputActive;
-@property (nonatomic, readonly) BOOL isConnected;
 
 - (void)start;
 - (void)stop;
-- (void)sendHandshakeAck;
-- (void)sendOwnershipGrant;
-- (void)sendOwnershipRelease;
-- (void)sendCursorPosition:(CGPoint)position;
-- (void)sendPongWithSequence:(uint32_t)sequence;
 
 @end
 
