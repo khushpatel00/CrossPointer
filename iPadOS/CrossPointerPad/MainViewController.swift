@@ -2,7 +2,7 @@
 //  MainViewController.swift
 //  CrossPointer iPad
 //
-//  Configuration, status & diagnostics UI for crosspointerd.
+//  Configuration, Wi-Fi pairing, status & telemetry diagnostics UI for crosspointerd.
 //
 
 import UIKit
@@ -17,10 +17,12 @@ class MainViewController: UIViewController {
 
     private var connectionLabel: UILabel!
     private var ownershipLabel: UILabel!
+    private var pairingLabel: UILabel!
     private var backendLabel: UILabel!
     private var eventLabel: UILabel!
     private var statisticsLabel: UILabel!
     private var toggleButton: UIButton!
+    private var regenPairingButton: UIButton!
     private var resetButton: UIButton!
 
     override func viewDidLoad() {
@@ -57,12 +59,12 @@ class MainViewController: UIViewController {
         // Header
         let headerView = UIView()
         let titleLabel = UILabel()
-        titleLabel.text = "CrossPointer"
+        titleLabel.text = "CrossPointer v0.2"
         titleLabel.font = .systemFont(ofSize: 32, weight: .bold)
         titleLabel.textAlignment = .center
 
         let subtitleLabel = UILabel()
-        subtitleLabel.text = "System HID Companion • Background Daemon Mode"
+        subtitleLabel.text = "USB + Encrypted Wi-Fi System HID Companion"
         subtitleLabel.font = .systemFont(ofSize: 15)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -84,7 +86,7 @@ class MainViewController: UIViewController {
         let statusCard = createCard()
         let statusStack = makeCardStack(in: statusCard)
         let statusTitle = UILabel()
-        statusTitle.text = "Daemon & USB Status"
+        statusTitle.text = "Daemon & Transport Status"
         statusTitle.font = .systemFont(ofSize: 18, weight: .semibold)
         statusStack.addArrangedSubview(statusTitle)
 
@@ -107,7 +109,27 @@ class MainViewController: UIViewController {
         statusStack.addArrangedSubview(backendLabel)
         stackView.addArrangedSubview(statusCard)
 
-        // Last Event Card
+        // Wireless Pairing Card
+        let pairingCard = createCard()
+        let pairingStack = makeCardStack(in: pairingCard)
+        let pairingTitle = UILabel()
+        pairingTitle.text = "Wireless Wi-Fi Pairing"
+        pairingTitle.font = .systemFont(ofSize: 18, weight: .semibold)
+        pairingStack.addArrangedSubview(pairingTitle)
+
+        pairingLabel = UILabel()
+        pairingLabel.text = "Pairing Code: ------"
+        pairingLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .bold)
+        pairingStack.addArrangedSubview(pairingLabel)
+
+        regenPairingButton = UIButton(type: .system)
+        regenPairingButton.setTitle("Generate New Pairing Code", for: .normal)
+        regenPairingButton.contentHorizontalAlignment = .leading
+        regenPairingButton.addTarget(self, action: #selector(regeneratePairing), for: .touchUpInside)
+        pairingStack.addArrangedSubview(regenPairingButton)
+        stackView.addArrangedSubview(pairingCard)
+
+        // Diagnostics Card
         let eventCard = createCard()
         let eventStack = makeCardStack(in: eventCard)
         let eventTitle = UILabel()
@@ -127,12 +149,12 @@ class MainViewController: UIViewController {
         let statsCard = createCard()
         let statsStack = makeCardStack(in: statsCard)
         let statsTitle = UILabel()
-        statsTitle.text = "Daemon Statistics"
+        statsTitle.text = "Daemon Throughput & Telemetry"
         statsTitle.font = .systemFont(ofSize: 18, weight: .semibold)
         statsStack.addArrangedSubview(statsTitle)
 
         statisticsLabel = UILabel()
-        statisticsLabel.text = "Bytes sent: 0\nBytes received: 0\nPackets sent: 0\nPackets received: 0\nHID events injected: 0\nErrors: 0"
+        statisticsLabel.text = "Waiting..."
         statisticsLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         statisticsLabel.textColor = .secondaryLabel
         statisticsLabel.numberOfLines = 0
@@ -158,7 +180,7 @@ class MainViewController: UIViewController {
         stackView.addArrangedSubview(resetButton)
 
         let noteLabel = UILabel()
-        noteLabel.text = "USB transport & virtual HID input run inside the background daemon (com.crosspointer.input). You can minimize or close this app without affecting mouse or keyboard control."
+        noteLabel.text = "USB (:27015) and Wi-Fi TLS-PSK/UDP (:27018/:27017) run inside crosspointerd. You can close or minimize this app at any time."
         noteLabel.font = .systemFont(ofSize: 13)
         noteLabel.textColor = .secondaryLabel
         noteLabel.textAlignment = .center
@@ -229,7 +251,9 @@ class MainViewController: UIViewController {
         }
 
         if let s = usbManager.latestSnapshot {
-            backendLabel.text = "HID Backend: \(s.hidBackend)\nMouse ready: \(s.virtualMouseReady ? "Yes" : "No") • Keyboard ready: \(s.virtualKeyboardReady ? "Yes" : "No")"
+            pairingLabel.text = "Pairing Code: \(s.pairingCode)"
+            regenPairingButton.isEnabled = true
+            backendLabel.text = "HID Backend: \(s.hidBackend)\nTarget Rate: \(s.targetHz) Hz • Mouse: \(s.virtualMouseReady ? "Yes" : "No") • KB: \(s.virtualKeyboardReady ? "Yes" : "No")"
             eventLabel.text = s.diagnosticMessage.isEmpty ? s.lastEvent : "\(s.lastEvent)\n\n\(s.diagnosticMessage)"
             if s.ownedByMac {
                 ownershipLabel.text = "Input: iPad (System HID active)"
@@ -245,10 +269,13 @@ class MainViewController: UIViewController {
 
             let sent = ByteCountFormatter.string(fromByteCount: Int64(s.bytesSent), countStyle: .binary)
             let received = ByteCountFormatter.string(fromByteCount: Int64(s.bytesReceived), countStyle: .binary)
-            statisticsLabel.text = "Bytes sent: \(sent)\nBytes received: \(received)\nPackets sent: \(s.packetsSent)\nPackets received: \(s.packetsReceived)\nHID events injected: \(s.eventsInjected)\nErrors: \(s.errors)"
+            let cpu = String(format: "%.1f%%", Double(s.cpuTenthsPercent) / 10.0)
+            statisticsLabel.text = "RX rate: \(s.rxPacketsPerSec) pkt/s • HID injected: \(s.eventsInjectedPerSec) ev/s\nDropped: \(s.droppedPackets) • Out-of-order: \(s.outOfOrderPackets)\nDaemon proc: \(s.avgProcessUs) µs • CPU: \(cpu)\nBytes sent/recv: \(sent) / \(received)\nTotal packets: \(s.packetsReceived) • Errors: \(s.errors)"
         } else {
+            pairingLabel.text = "Pairing Code: ------"
+            regenPairingButton.isEnabled = false
             backendLabel.text = "HID Backend: Daemon not reachable on 127.0.0.1:27016"
-            eventLabel.text = "Install crosspointer-input.deb in Sileo so crosspointerd runs continuously in the background."
+            eventLabel.text = "Install crosspointer-input.deb via Sileo/Zebra so crosspointerd runs in background."
             ownershipLabel.text = "Input: Mac"
             ownershipLabel.textColor = .secondaryLabel
         }
@@ -261,6 +288,10 @@ class MainViewController: UIViewController {
         } else {
             ownershipManager.requestControl()
         }
+    }
+
+    @objc private func regeneratePairing() {
+        ownershipManager?.regeneratePairingCode()
     }
 
     @objc private func resetStats() {

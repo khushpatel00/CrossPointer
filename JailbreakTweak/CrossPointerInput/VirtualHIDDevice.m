@@ -11,6 +11,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
 #import <mach/mach_time.h>
+#import <os/lock.h>
 
 // Opaque IOKit types
 typedef CFTypeRef IOHIDUserDeviceRef;
@@ -154,6 +155,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
     uint8_t _hidModifiers;
     uint8_t _pressedUsages[6];
     BOOL _usesNewActivationAPI;
+    os_unfair_lock _lock;
 }
 
 @property (nonatomic, strong) dispatch_queue_t hidQueue;
@@ -169,6 +171,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
 - (instancetype)init {
     self = [super init];
     if (self) {
+        _lock = OS_UNFAIR_LOCK_INIT;
         _hidQueue = dispatch_queue_create("com.crosspointer.input.hid", DISPATCH_QUEUE_SERIAL);
         [self loadSymbols];
     }
@@ -374,6 +377,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
 }
 
 - (void)releaseAllInputs {
+    os_unfair_lock_lock(&_lock);
     BOOL hadButtons = (_buttonMask != 0);
     _buttonMask = 0;
 
@@ -401,6 +405,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
             }
         }
     }
+    os_unfair_lock_unlock(&_lock);
 }
 
 #pragma mark - Pointer
@@ -408,6 +413,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
 - (void)sendMouseDeltaX:(int16_t)dx deltaY:(int16_t)dy {
     if (dx == 0 && dy == 0) return;
 
+    os_unfair_lock_lock(&_lock);
     if (self.backendType == CPHIDBackendVirtualUserDevice) {
         [self dispatchMouseReportWithDX:dx dy:dy wheelY:0 wheelX:0];
     } else if (self.backendType == CPHIDBackendEventSystemFallback && _eventSystemClient && _fnEventRelPointer && _fnEventDispatch) {
@@ -418,6 +424,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
             CFRelease(ev);
         }
     }
+    os_unfair_lock_unlock(&_lock);
 }
 
 - (void)sendMouseButton:(uint8_t)buttonIndex pressed:(BOOL)pressed {
@@ -425,6 +432,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
     if (buttonIndex < 1 || buttonIndex > 5) return;
     uint8_t bit = (uint8_t)(1U << (buttonIndex - 1));
 
+    os_unfair_lock_lock(&_lock);
     if (pressed) {
         _buttonMask |= bit;
     } else {
@@ -441,11 +449,34 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
             CFRelease(ev);
         }
     }
+    os_unfair_lock_unlock(&_lock);
+}
+
+- (void)syncMouseButtonMask:(uint8_t)buttonMask {
+    uint8_t masked = buttonMask & 0x1F;
+    os_unfair_lock_lock(&_lock);
+    if (masked == _buttonMask) {
+        os_unfair_lock_unlock(&_lock);
+        return;
+    }
+    _buttonMask = masked;
+    if (self.backendType == CPHIDBackendVirtualUserDevice) {
+        [self dispatchMouseReportWithDX:0 dy:0 wheelY:0 wheelX:0];
+    } else if (self.backendType == CPHIDBackendEventSystemFallback && _eventSystemClient && _fnEventButton && _fnEventDispatch) {
+        IOHIDEventRef ev = _fnEventButton(kCFAllocatorDefault, mach_absolute_time(), _buttonMask, 0);
+        if (ev) {
+            if (_fnEventSetSenderID) _fnEventSetSenderID(ev, kCPFallbackSenderID);
+            _fnEventDispatch(_eventSystemClient, ev);
+            CFRelease(ev);
+        }
+    }
+    os_unfair_lock_unlock(&_lock);
 }
 
 - (void)sendScrollDeltaX:(int16_t)dx deltaY:(int16_t)dy {
     if (dx == 0 && dy == 0) return;
 
+    os_unfair_lock_lock(&_lock);
     if (self.backendType == CPHIDBackendVirtualUserDevice) {
         int8_t wy = (int8_t)MAX(-127, MIN(127, (int)dy));
         int8_t wx = (int8_t)MAX(-127, MIN(127, (int)dx));
@@ -458,6 +489,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
             CFRelease(ev);
         }
     }
+    os_unfair_lock_unlock(&_lock);
 }
 
 #pragma mark - Keyboard
@@ -477,20 +509,27 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
 
 - (void)syncMacModifiers:(uint32_t)modifiers {
     uint8_t newMods = [self hidModifiersFromMacBitmask:modifiers];
-    if (newMods == _hidModifiers) return;
+    os_unfair_lock_lock(&_lock);
+    if (newMods == _hidModifiers) {
+        os_unfair_lock_unlock(&_lock);
+        return;
+    }
     _hidModifiers = newMods;
     if (self.backendType == CPHIDBackendVirtualUserDevice && _virtualKeyboard) {
         [self dispatchKeyboardReport];
     }
+    os_unfair_lock_unlock(&_lock);
 }
 
 - (void)sendMacKeyCode:(uint16_t)macKeyCode pressed:(BOOL)pressed modifiers:(uint32_t)modifiers {
+    os_unfair_lock_lock(&_lock);
     _hidModifiers = [self hidModifiersFromMacBitmask:modifiers];
     uint32_t usage = [self macKeyCodeToHIDUsage:macKeyCode];
     if (usage == 0) {
         if (self.backendType == CPHIDBackendVirtualUserDevice && _virtualKeyboard) {
             [self dispatchKeyboardReport];
         }
+        os_unfair_lock_unlock(&_lock);
         return;
     }
 
@@ -526,6 +565,7 @@ static const uint64_t kCPFallbackSenderID = 0x0000000100000201ULL;
             CFRelease(ev);
         }
     }
+    os_unfair_lock_unlock(&_lock);
 }
 
 - (uint32_t)macKeyCodeToHIDUsage:(uint16_t)macKeyCode {

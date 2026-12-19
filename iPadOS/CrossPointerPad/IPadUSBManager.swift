@@ -2,10 +2,8 @@
 //  IPadUSBManager.swift
 //  CrossPointer iPad
 //
-//  Configuration & Diagnostics client for the crosspointerd LaunchDaemon
-//  (127.0.0.1:27016). Does NOT bind port 27015 — crosspointerd owns the
-//  USB connection independently so the companion app can close or suspend
-//  without interrupting system-wide pointer/keyboard control.
+//  Configuration, Wi-Fi Pairing & Diagnostics client for the crosspointerd
+//  LaunchDaemon (127.0.0.1:27016). Does NOT bind USB/Wi-Fi data ports.
 //
 
 import Foundation
@@ -15,14 +13,14 @@ import UIKit
 enum IPadConnectionState: Equatable {
     case daemonUnavailable
     case listening
-    case connected
+    case connected(String)
     case failed(String)
 
     var description: String {
         switch self {
         case .daemonUnavailable: return "Daemon Not Running (install crosspointer-input.deb)"
-        case .listening: return "Listening for Mac on :27015 (Daemon)"
-        case .connected: return "Connected to Mac (Daemon)"
+        case .listening: return "Listening on USB (:27015) & Wi-Fi (:27018)"
+        case .connected(let via): return "Connected via \(via) (Daemon)"
         case .failed(let error): return "Failed: \(error)"
         }
     }
@@ -35,8 +33,12 @@ struct DaemonStatusSnapshot: Decodable {
     let virtualKeyboardReady: Bool
     let diagnosticMessage: String
     let usbConnected: Bool
+    let wifiConnected: Bool
+    let activeTransport: String
     let handshakeCompleted: Bool
     let ownedByMac: Bool
+    let pairingCode: String
+    let targetHz: UInt16
     let macScreenWidth: UInt16
     let macScreenHeight: UInt16
     let bytesSent: UInt64
@@ -44,6 +46,12 @@ struct DaemonStatusSnapshot: Decodable {
     let packetsSent: UInt64
     let packetsReceived: UInt64
     let eventsInjected: UInt64
+    let rxPacketsPerSec: UInt32
+    let eventsInjectedPerSec: UInt32
+    let droppedPackets: UInt64
+    let outOfOrderPackets: UInt64
+    let avgProcessUs: UInt32
+    let cpuTenthsPercent: UInt16
     let errors: UInt64
     let lastEvent: String
 }
@@ -138,7 +146,11 @@ class IPadUSBManager: ObservableObject {
             return
         }
 
-        connectionState = s.usbConnected ? .connected : .listening
+        if s.usbConnected || s.wifiConnected {
+            connectionState = .connected(s.activeTransport)
+        } else {
+            connectionState = .listening
+        }
         statistics.bytesSent = s.bytesSent
         statistics.bytesReceived = s.bytesReceived
         statistics.packetsSent = s.packetsSent

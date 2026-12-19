@@ -2,7 +2,7 @@
 //  AppDelegate.swift
 //  CrossPointer Mac
 //
-//  Main application delegate for the Mac host app
+//  Main application delegate for the Mac host app (v0.2)
 //
 
 import Cocoa
@@ -11,48 +11,34 @@ import SwiftUI
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
     var mainWindow: NSWindow?
+    var settingsWindow: SettingsWindow?
     var inputManager: MacInputManager?
-    var usbManager: USBManager?
+    var transportManager: TransportManager?
     var ownershipManager: OwnershipManager?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Request permissions early
         requestPermissions()
-
-        // Initialize managers
         setupManagers()
-
-        // Build standard macOS menu bar shortcuts (⌘Q, ⌘W, ⌘,, ⌘T, ⌘R)
         setupMainMenu()
-
-        // Create status bar item
         setupStatusBar()
-
-        // Create and show main window
         createMainWindow()
         showWindow()
 
-        // Start input monitoring (needed for dual-Command detection & forwarding)
         inputManager?.start()
-
-        // Start USB discovery (usbmuxd tunnel to iPad port 27015)
-        usbManager?.start()
-
-        // Set up global hotkey for dual-Command switching
+        transportManager?.start()
         setupGlobalHotkey()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        usbManager?.stop()
+        transportManager?.stop()
         inputManager?.stop()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return false  // Keep running in menu bar
+        return false
     }
 
     private func requestPermissions() {
-        // Check and request accessibility permission
         let accessibilityEnabled = AXIsProcessTrustedWithOptions([
             kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
         ] as CFDictionary)
@@ -60,40 +46,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if !accessibilityEnabled {
             print("Accessibility permission not granted. Please grant in System Settings > Privacy & Security > Accessibility")
         }
-
-        // Check input monitoring permission (macOS 14+)
-        if #available(macOS 14.0, *) {
-            // Input monitoring is requested automatically when we create the event monitor
-        }
     }
 
     private func setupManagers() {
         inputManager = MacInputManager()
-        usbManager = USBManager()
+        transportManager = TransportManager()
         ownershipManager = OwnershipManager()
 
-        // Connect managers
         inputManager?.ownershipManager = ownershipManager
-        usbManager?.ownershipManager = ownershipManager
+        transportManager?.ownershipManager = ownershipManager
         ownershipManager?.inputManager = inputManager
-        ownershipManager?.usbManager = usbManager
+        ownershipManager?.transportManager = transportManager
 
-        // Set up callbacks
-        usbManager?.onDeviceConnected = { [weak self] deviceInfo in
+        transportManager?.onDeviceConnected = { [weak self] deviceInfo in
             self?.updateStatusBar(connected: true, deviceName: deviceInfo.description)
             self?.ownershipManager?.handleDeviceConnected(deviceInfo)
         }
 
-        usbManager?.onDeviceDisconnected = { [weak self] deviceInfo, error in
+        transportManager?.onDeviceDisconnected = { [weak self] deviceInfo, error in
             self?.updateStatusBar(connected: false, deviceName: nil)
             self?.ownershipManager?.handleDeviceDisconnected(error)
         }
 
-        usbManager?.onDataReceived = { [weak self] data in
-            self?.ownershipManager?.handleReceivedData(data)
-        }
-
-        usbManager?.onError = { [weak self] error in
+        transportManager?.onError = { [weak self] error in
             self?.handleError(error)
         }
 
@@ -108,7 +83,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatusBarConnectionState(_ state: USBConnectionState) {
-        // Update menu items based on connection state
         rebuildMenu()
     }
 
@@ -127,7 +101,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupMainMenu() {
         let mainMenu = NSMenu()
 
-        // App Menu
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu(title: "CrossPointer")
@@ -138,19 +111,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(NSMenuItem(title: "Quit CrossPointer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
 
-        // Control Menu
         let controlMenuItem = NSMenuItem()
         mainMenu.addItem(controlMenuItem)
         let controlMenu = NSMenu(title: "Control")
         let toggleItem = NSMenuItem(title: "Toggle iPad Control", action: #selector(toggleOwnership), keyEquivalent: "t")
         toggleItem.target = self
         controlMenu.addItem(toggleItem)
-        let reconnectItem = NSMenuItem(title: "Reconnect USB", action: #selector(reconnectUSB), keyEquivalent: "r")
+        let reconnectItem = NSMenuItem(title: "Reconnect", action: #selector(reconnectTransport), keyEquivalent: "r")
         reconnectItem.target = self
         controlMenu.addItem(reconnectItem)
         controlMenuItem.submenu = controlMenu
 
-        // Window Menu
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)
         let windowMenu = NSMenu(title: "Window")
@@ -191,13 +162,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func createMainWindow() {
+        guard let inputManager = inputManager,
+              let transportManager = transportManager,
+              let ownershipManager = ownershipManager else { return }
+
         let contentView = MainWindowView()
-            .environmentObject(inputManager!)
-            .environmentObject(usbManager!)
-            .environmentObject(ownershipManager!)
+            .environmentObject(inputManager)
+            .environmentObject(transportManager)
+            .environmentObject(transportManager.monitor)
+            .environmentObject(ownershipManager)
 
         mainWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -209,7 +185,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupGlobalHotkey() {
-        // Dual-Command key detection will be handled by the input manager
         inputManager?.setupDualCommandDetection { [weak self] in
             self?.ownershipManager?.toggleOwnership()
         }
@@ -218,19 +193,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func rebuildMenu() {
         let menu = NSMenu()
 
-        // Connection status
-        let connectionItem = NSMenuItem(title: "Status: \(usbManager?.connectionStateDescription ?? "Disconnected")", action: nil, keyEquivalent: "")
+        let connectionItem = NSMenuItem(title: "Status: \(transportManager?.connectionStateDescription ?? "Disconnected")", action: nil, keyEquivalent: "")
         connectionItem.isEnabled = false
         menu.addItem(connectionItem)
 
-        // Ownership status
         let ownershipItem = NSMenuItem(title: "Input: \(ownershipManager?.isOwnedByIPad == true ? "iPad" : "Mac")", action: nil, keyEquivalent: "")
         ownershipItem.isEnabled = false
         menu.addItem(ownershipItem)
 
         menu.addItem(NSMenuItem.separator())
 
-        // Toggle ownership
         let toggleItem = NSMenuItem(title: "Toggle Ownership (⌘⌘)", action: #selector(toggleOwnership), keyEquivalent: "")
         toggleItem.target = self
         toggleItem.isEnabled = ownershipManager?.canToggleOwnership ?? false
@@ -238,19 +210,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        // Show window
         let windowItem = NSMenuItem(title: "Show Window", action: #selector(showWindow), keyEquivalent: "w")
         windowItem.target = self
         menu.addItem(windowItem)
 
-        // Settings
         let settingsItem = NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
         menu.addItem(NSMenuItem.separator())
 
-        // Quit
         let quitItem = NSMenuItem(title: "Quit CrossPointer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quitItem.target = NSApplication.shared
         menu.addItem(quitItem)
@@ -262,8 +231,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ownershipManager?.toggleOwnership()
     }
 
-    @objc private func reconnectUSB() {
-        usbManager?.reconnect()
+    @objc private func reconnectTransport() {
+        transportManager?.reconnect()
     }
 
     @objc private func showWindow() {
@@ -272,13 +241,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showSettings() {
-        // Open settings window
-        let settingsWindow = SettingsWindow()
-        settingsWindow.makeKeyAndOrderFront(nil)
+        if settingsWindow == nil, let transportManager = transportManager {
+            settingsWindow = SettingsWindow(
+                transportManager: transportManager,
+                monitor: transportManager.monitor,
+                discovery: transportManager.discovery,
+                pairingManager: transportManager.pairingManager
+            )
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
     private func handleError(_ error: Error) {
         print("CrossPointer Error: \(error)")
-        // Could show notification here
     }
 }

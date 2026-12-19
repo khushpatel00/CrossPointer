@@ -18,7 +18,7 @@ class IPadOwnershipManager: ObservableObject {
     weak var usbManager: IPadUSBManager?
 
     func updateFromDaemon(_ snapshot: DaemonStatusSnapshot) {
-        let newState: IPadConnectionState = snapshot.usbConnected ? .connected : .listening
+        let newState: IPadConnectionState = (snapshot.usbConnected || snapshot.wifiConnected) ? .connected(snapshot.activeTransport) : .listening
         if connectionState != newState {
             connectionState = newState
         }
@@ -27,6 +27,10 @@ class IPadOwnershipManager: ObservableObject {
             isOwnedByMac = snapshot.ownedByMac
             onOwnershipChanged?(snapshot.ownedByMac)
         }
+    }
+
+    func regeneratePairingCode() {
+        usbManager?.sendCommand("REGEN_PAIRING")
     }
 
     func requestControl() {

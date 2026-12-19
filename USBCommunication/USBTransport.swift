@@ -148,25 +148,16 @@ class USBTransport {
         connectionState = .disconnected
     }
 
-    func send(_ data: Data, completion: @escaping (Result<Int, Error>) -> Void) {
+    func send(_ data: Data, completion: ((Result<Int, Error>) -> Void)?) {
         writeQueue.async { [weak self] in
             guard let self = self, self.tunnelFD >= 0, self.connectionState == .connected else {
-                DispatchQueue.main.async {
-                    completion(.failure(USBTransportError.notConnected))
-                }
+                completion?(.failure(USBTransportError.notConnected))
                 return
             }
 
             let fd = self.tunnelFD
             let result = self.writeAll(fd: fd, data: data)
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let count):
-                    completion(.success(count))
-                case .failure(let err):
-                    completion(.failure(err))
-                }
-            }
+            completion?(result)
         }
     }
 
@@ -446,6 +437,7 @@ class USBTransport {
 class USBTransportWrapper: USBTransportDelegate {
     private var transport: USBTransport?
     weak var delegate: USBTransportWrapperDelegate?
+    private(set) var isConnectedState = false
 
     init() {
         transport = USBTransport()
@@ -457,10 +449,11 @@ class USBTransportWrapper: USBTransportDelegate {
     }
 
     func stop() {
+        isConnectedState = false
         transport?.stop()
     }
 
-    func send(_ data: Data, completion: @escaping (Result<Int, Error>) -> Void) {
+    func send(_ data: Data, completion: ((Result<Int, Error>) -> Void)? = nil) {
         transport?.send(data, completion: completion)
     }
 
@@ -469,10 +462,12 @@ class USBTransportWrapper: USBTransportDelegate {
     }
 
     func usbTransport(_ transport: USBTransport, didConnect deviceInfo: USBTransportDeviceInfo) {
+        isConnectedState = true
         delegate?.usbTransportWrapper(self, didConnect: deviceInfo)
     }
 
     func usbTransport(_ transport: USBTransport, didDisconnect deviceInfo: USBTransportDeviceInfo, error: Error?) {
+        isConnectedState = false
         delegate?.usbTransportWrapper(self, didDisconnect: deviceInfo, error: error)
     }
 
@@ -481,6 +476,9 @@ class USBTransportWrapper: USBTransportDelegate {
     }
 
     func usbTransport(_ transport: USBTransport, connectionStateChanged state: USBTransportConnectionState) {
+        if state != .connected {
+            isConnectedState = false
+        }
         delegate?.usbTransportWrapper(self, connectionStateChanged: state)
     }
 }

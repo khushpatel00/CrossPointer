@@ -13,9 +13,15 @@
 		1A2B3C04 /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C14 /* MainWindowView.swift */; };
 		1A2B3C05 /* OwnershipManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C15 /* OwnershipManager.swift */; };
 		1A2B3C06 /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C16 /* SettingsWindow.swift */; };
-		1A2B3C07 /* USBManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C17 /* USBManager.swift */; };
+		1A2B3C07 /* TransportManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C17 /* TransportManager.swift */; };
 		1A2B3C08 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C18 /* Protocol.swift */; };
 		1A2B3C09 /* USBTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C19 /* USBTransport.swift */; };
+		1A2B3C0A /* InputTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C1E /* InputTransport.swift */; };
+		1A2B3C0B /* DeviceDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C1F /* DeviceDiscovery.swift */; };
+		1A2B3C0C /* PairingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C2A /* PairingManager.swift */; };
+		1A2B3C0D /* WirelessTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C2B /* WirelessTransport.swift */; };
+		1A2B3C0E /* InputRateScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C2C /* InputRateScheduler.swift */; };
+		1A2B3C0F /* ConnectionMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C2D /* ConnectionMonitor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,12 +31,17 @@
 		1A2B3C14 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
 		1A2B3C15 /* OwnershipManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnershipManager.swift; sourceTree = "<group>"; };
 		1A2B3C16 /* SettingsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindow.swift; sourceTree = "<group>"; };
-		1A2B3C17 /* USBManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBManager.swift; sourceTree = "<group>"; };
+		1A2B3C17 /* TransportManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportManager.swift; sourceTree = "<group>"; };
+		1A2B3C1E /* InputTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputTransport.swift; sourceTree = "<group>"; };
+		1A2B3C1F /* DeviceDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDiscovery.swift; sourceTree = "<group>"; };
+		1A2B3C2A /* PairingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingManager.swift; sourceTree = "<group>"; };
+		1A2B3C2B /* WirelessTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WirelessTransport.swift; sourceTree = "<group>"; };
+		1A2B3C2C /* InputRateScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputRateScheduler.swift; sourceTree = "<group>"; };
+		1A2B3C2D /* ConnectionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionMonitor.swift; sourceTree = "<group>"; };
 		1A2B3C18 /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Protocol.swift; path = ../../Shared/CrossPointerShared/Protocol.swift; sourceTree = "<group>"; };
 		1A2B3C19 /* USBTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = USBTransport.swift; path = ../../USBCommunication/USBTransport.swift; sourceTree = "<group>"; };
 		1A2B3C1A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A2B3C1B /* CrossPointerMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CrossPointerMac.entitlements; sourceTree = "<group>"; };
-		1A2B3C1C /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; name = module.modulemap; path = ../../USBCommunication/module.modulemap; sourceTree = "<group>"; };
 		1A2B3C1D /* CrossPointerMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CrossPointerMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -64,7 +75,13 @@
 				1A2B3C14 /* MainWindowView.swift */,
 				1A2B3C15 /* OwnershipManager.swift */,
 				1A2B3C16 /* SettingsWindow.swift */,
-				1A2B3C17 /* USBManager.swift */,
+				1A2B3C17 /* TransportManager.swift */,
+				1A2B3C1E /* InputTransport.swift */,
+				1A2B3C1F /* DeviceDiscovery.swift */,
+				1A2B3C2A /* PairingManager.swift */,
+				1A2B3C2B /* WirelessTransport.swift */,
+				1A2B3C2C /* InputRateScheduler.swift */,
+				1A2B3C2D /* ConnectionMonitor.swift */,
 				1A2B3C1A /* Info.plist */,
 				1A2B3C1B /* CrossPointerMac.entitlements */,
 			);
@@ -82,7 +99,6 @@
 			isa = PBXGroup;
 			children = (
 				1A2B3C19 /* USBTransport.swift */,
-				1A2B3C1C /* module.modulemap */,
 			);
 			name = USBCommunication;
 			sourceTree = "<group>";
@@ -169,9 +185,15 @@
 				1A2B3C04 /* MainWindowView.swift in Sources */,
 				1A2B3C05 /* OwnershipManager.swift in Sources */,
 				1A2B3C06 /* SettingsWindow.swift in Sources */,
-				1A2B3C07 /* USBManager.swift in Sources */,
+				1A2B3C07 /* TransportManager.swift in Sources */,
 				1A2B3C08 /* Protocol.swift in Sources */,
 				1A2B3C09 /* USBTransport.swift in Sources */,
+				1A2B3C0A /* InputTransport.swift in Sources */,
+				1A2B3C0B /* DeviceDiscovery.swift in Sources */,
+				1A2B3C0C /* PairingManager.swift in Sources */,
+				1A2B3C0D /* WirelessTransport.swift in Sources */,
+				1A2B3C0E /* InputRateScheduler.swift in Sources */,
+				1A2B3C0F /* ConnectionMonitor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -239,19 +261,10 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/include,
-				);
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
-					/opt/homebrew/lib,
-				);
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/lib,
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
@@ -259,11 +272,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.crosspointer.mac;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INCLUDE_PATHS = (
-					"$(inherited)",
-					"$(PROJECT_DIR)/../../USBCommunication",
-					/opt/homebrew/include,
-				);
 			};
 			name = Debug;
 		};
@@ -275,19 +283,10 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/include,
-				);
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
-					/opt/homebrew/lib,
-				);
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/lib,
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
@@ -295,11 +294,6 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.crosspointer.mac;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INCLUDE_PATHS = (
-					"$(inherited)",
-					"$(PROJECT_DIR)/../../USBCommunication",
-					/opt/homebrew/include,
-				);
 			};
 			name = Release;
 		};

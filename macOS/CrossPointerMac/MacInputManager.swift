@@ -15,9 +15,7 @@ class MacInputManager: ObservableObject {
     @Published var isMonitoring = false
     @Published var hasAccessibilityPermission = false
     @Published var hasInputMonitoringPermission = false
-    @Published var lastMousePosition: CGPoint = .zero
-    @Published var lastKeyEvent: String = ""
-    @Published var eventCount: UInt64 = 0
+    var eventCount: UInt64 = 0
 
     weak var ownershipManager: OwnershipManager?
 
@@ -247,18 +245,12 @@ class MacInputManager: ObservableObject {
                 return nil
             }
             ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: true, modifiers: mods)
-            DispatchQueue.main.async { [weak self] in
-                self?.lastKeyEvent = "↓ Key: \(keyCode) Mods: \(mods)"
-            }
             return nil
 
         case .keyUp:
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let mods = convertCGFlags(event.flags)
             ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: false, modifiers: mods)
-            DispatchQueue.main.async { [weak self] in
-                self?.lastKeyEvent = "↑ Key: \(keyCode) Mods: \(mods)"
-            }
             return nil
 
         case .flagsChanged:

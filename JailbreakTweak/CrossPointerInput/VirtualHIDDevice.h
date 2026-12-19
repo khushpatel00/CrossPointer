@@ -33,6 +33,7 @@ typedef NS_ENUM(NSInteger, CPHIDBackendType) {
 // Pointer (relative HID deltas)
 - (void)sendMouseDeltaX:(int16_t)dx deltaY:(int16_t)dy;
 - (void)sendMouseButton:(uint8_t)buttonIndex pressed:(BOOL)pressed;
+- (void)syncMouseButtonMask:(uint8_t)buttonMask;
 - (void)sendScrollDeltaX:(int16_t)dx deltaY:(int16_t)dy;
 
 // Keyboard

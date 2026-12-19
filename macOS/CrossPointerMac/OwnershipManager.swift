@@ -23,7 +23,7 @@ class OwnershipManager: ObservableObject {
     
     // Dependencies
     weak var inputManager: MacInputManager?
-    weak var usbManager: USBManager?
+    weak var transportManager: TransportManager?
     
     // State
     private var clientId: UInt64 = 0
@@ -62,14 +62,14 @@ class OwnershipManager: ObservableObject {
         ownershipRequested = true
         print("Requesting ownership...")
         
-        usbManager?.sendOwnershipRequest()
+        transportManager?.sendOwnershipRequest()
     }
     
     func releaseOwnership() {
         guard isOwnedByIPad else { return }
         
         print("Releasing ownership...")
-        usbManager?.sendOwnershipRelease()
+        transportManager?.sendOwnershipRelease()
         handleOwnershipReleased()
     }
     
@@ -132,21 +132,7 @@ class OwnershipManager: ObservableObject {
     
     func sendMouseMove(x: UInt16, y: UInt16, deltaX: Int16, deltaY: Int16) {
         guard isOwnedByIPad else { return }
-
-        // Relative HID deltas are forwarded directly; iPadOS backboardd owns cursor positioning & orientation.
-        let event = InputEventPayload(
-            eventType: .mouseMove,
-            button: .left,
-            x: x,
-            y: y,
-            deltaX: deltaX,
-            deltaY: deltaY,
-            modifiers: inputManager?.modifierFlags ?? 0,
-            keyCode: 0,
-            reserved: 0
-        )
-
-        usbManager?.sendInputEvent(event)
+        transportManager?.rateScheduler.recordMovement(deltaX: Int(deltaX), deltaY: Int(deltaY))
     }
 
     func sendMouseButton(button: CGMouseButton, pressed: Bool, x: UInt16, y: UInt16) {
@@ -163,55 +149,30 @@ class OwnershipManager: ObservableObject {
             else { mouseButton = .left }
         }
 
-        let event = InputEventPayload(
-            eventType: pressed ? .mouseDown : .mouseUp,
+        transportManager?.rateScheduler.sendCriticalButton(
             button: mouseButton,
-            x: x,
-            y: y,
-            deltaX: 0,
-            deltaY: 0,
-            modifiers: inputManager?.modifierFlags ?? 0,
-            keyCode: 0,
-            reserved: 0
+            pressed: pressed,
+            modifiers: inputManager?.modifierFlags ?? 0
         )
-
-        usbManager?.sendInputEvent(event)
     }
 
     func sendScroll(deltaX: Int16, deltaY: Int16, x: UInt16, y: UInt16, isMomentum: Bool) {
         guard isOwnedByIPad else { return }
-
-        let event = InputEventPayload(
-            eventType: .scroll,
-            button: .left,
-            x: x,
-            y: y,
+        transportManager?.rateScheduler.sendCriticalScroll(
             deltaX: deltaX,
             deltaY: deltaY,
             modifiers: inputManager?.modifierFlags ?? 0,
-            keyCode: 0,
-            reserved: isMomentum ? 1 : 0
+            isMomentum: isMomentum
         )
-
-        usbManager?.sendInputEvent(event)
     }
     
     func sendKeyEvent(keyCode: UInt16, pressed: Bool, modifiers: UInt32) {
         guard isOwnedByIPad else { return }
-        
-        let event = InputEventPayload(
-            eventType: pressed ? .keyDown : .keyUp,
-            button: .left,
-            x: 0,
-            y: 0,
-            deltaX: 0,
-            deltaY: 0,
-            modifiers: modifiers,
+        transportManager?.rateScheduler.sendCriticalKey(
             keyCode: keyCode,
-            reserved: 0
+            pressed: pressed,
+            modifiers: modifiers
         )
-        
-        usbManager?.sendInputEvent(event)
     }
     
     // MARK: - Coordinate Mapping
@@ -265,7 +226,7 @@ class OwnershipManager: ObservableObject {
         self.inputManager = manager
     }
     
-    func setUSBManager(_ manager: USBManager) {
-        self.usbManager = manager
+    func setTransportManager(_ manager: TransportManager) {
+        self.transportManager = manager
     }
 }

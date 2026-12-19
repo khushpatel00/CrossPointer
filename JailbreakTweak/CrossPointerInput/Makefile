@@ -13,7 +13,7 @@ TOOL_NAME = crosspointerd
 
 crosspointerd_FILES = main.m CrossPointerDaemon.m VirtualHIDDevice.m
 crosspointerd_CFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
-crosspointerd_FRAMEWORKS = IOKit Foundation CoreGraphics
+crosspointerd_FRAMEWORKS = IOKit Foundation CoreGraphics Network Security
 crosspointerd_LDFLAGS = -ldl
 crosspointerd_INSTALL_PATH = /usr/libexec
 crosspointerd_CODESIGN_FLAGS = -Sentitlements.plist
