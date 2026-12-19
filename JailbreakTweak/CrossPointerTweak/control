@@ -1,9 +1,0 @@
-Package: com.crosspointer.tweak
-Name: CrossPointer Tweak
-Version: 0.1.0
-Architecture: iphoneos-arm64
-Description: CrossPointer system-wide input injection tweak for rootless iPadOS (Dopamine). Receives input events from CrossPointerPad on 127.0.0.1:27016 and injects touch, scroll, and keyboard events into SpringBoard.
-Maintainer: CrossPointer
-Author: CrossPointer
-Section: Tweaks
-Depends: firmware (>= 15.0), firmware (<= 15.9), ellekit | mobilesubstrate

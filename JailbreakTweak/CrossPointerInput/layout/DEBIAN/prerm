@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+PLIST="/var/jb/Library/LaunchDaemons/com.crosspointer.input.plist"
+if [ -f "$PLIST" ]; then
+    launchctl bootout system/com.crosspointer.input 2>/dev/null || launchctl unload -w "$PLIST" 2>/dev/null || true
+fi
+
+killall crosspointerd 2>/dev/null || true
+
+exit 0

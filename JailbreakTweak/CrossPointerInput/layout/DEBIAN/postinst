@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+mkdir -p /var/jb/var/log
+
+if [ -f /var/jb/usr/libexec/crosspointerd ]; then
+    chown root:wheel /var/jb/usr/libexec/crosspointerd
+    chmod 755 /var/jb/usr/libexec/crosspointerd
+fi
+
+PLIST="/var/jb/Library/LaunchDaemons/com.crosspointer.input.plist"
+if [ -f "$PLIST" ]; then
+    chown root:wheel "$PLIST"
+    chmod 644 "$PLIST"
+    launchctl bootout system/com.crosspointer.input 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
+    launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST" 2>/dev/null || true
+fi
+
+exit 0

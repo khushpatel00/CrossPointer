@@ -2,241 +2,282 @@
 //  MacInputManager.swift
 //  CrossPointer Mac
 //
-//  Handles global mouse, trackpad, and keyboard event capture on macOS
+//  Captures global mouse, trackpad scroll, and keyboard events using CGEventTap,
+//  dissociates the Mac cursor while controlling iPad so relative HID deltas never
+//  clamp at Mac screen edges, and suppresses local Mac input during iPad control.
 //
 
 import Cocoa
 import Carbon
 import CoreGraphics
-import IOKit.hid
 
 class MacInputManager: ObservableObject {
-    // Published properties for UI
     @Published var isMonitoring = false
     @Published var hasAccessibilityPermission = false
     @Published var hasInputMonitoringPermission = false
     @Published var lastMousePosition: CGPoint = .zero
     @Published var lastKeyEvent: String = ""
     @Published var eventCount: UInt64 = 0
-    
-    // Dependencies
+
     weak var ownershipManager: OwnershipManager?
-    
-    // Event monitors
-    private var globalMouseMonitor: Any?
-    private var globalKeyboardMonitor: Any?
-    private var localMouseMonitor: Any?
-    private var localKeyboardMonitor: Any?
-    
-    // Dual-Command detection
+
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+    private var fallbackMonitor: Any?
+
     private var leftCommandPressed = false
     private var rightCommandPressed = false
     private var dualCommandCallback: (() -> Void)?
-    private var commandPressTimes: [Date] = []
-    
-    // Input ownership state
+    private var lastDualCommandTime: Date = .distantPast
+
     private var isOwnedByIPad = false
-    private var capturedEvents: [CGEvent] = []
-    private let eventQueue = DispatchQueue(label: "com.crosspointer.input.queue", qos: .userInteractive)
-    
-    // Mouse state tracking
-    private var lastMouseLocation: CGPoint = .zero
-    private var mouseButtonsPressed: Set<CGMouseButton> = []
-    
-    // Keyboard state
-    private var pressedKeys: Set<CGKeyCode> = []
+    private var cursorHidden = false
+
     private var nsModifierFlags: NSEvent.ModifierFlags = []
     var modifierFlags: UInt32 { convertModifiers(nsModifierFlags) }
-    
-    // Screen dimensions
-    private var screenRect: CGRect = .zero
-    
+
     init() {
-        updateScreenDimensions()
         checkPermissions()
     }
-    
+
     deinit {
         stop()
     }
-    
-    // MARK: - Public API
-    
+
     func setupDualCommandDetection(callback: @escaping () -> Void) {
         self.dualCommandCallback = callback
     }
-    
+
     func start() {
         guard !isMonitoring else { return }
-        guard hasAccessibilityPermission else {
-            print("Cannot start: Accessibility permission not granted")
-            return
+        checkPermissions()
+
+        let eventMask: CGEventMask =
+            (1 << CGEventType.mouseMoved.rawValue) |
+            (1 << CGEventType.leftMouseDown.rawValue) |
+            (1 << CGEventType.leftMouseUp.rawValue) |
+            (1 << CGEventType.rightMouseDown.rawValue) |
+            (1 << CGEventType.rightMouseUp.rawValue) |
+            (1 << CGEventType.otherMouseDown.rawValue) |
+            (1 << CGEventType.otherMouseUp.rawValue) |
+            (1 << CGEventType.leftMouseDragged.rawValue) |
+            (1 << CGEventType.rightMouseDragged.rawValue) |
+            (1 << CGEventType.otherMouseDragged.rawValue) |
+            (1 << CGEventType.scrollWheel.rawValue) |
+            (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue)
+
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
+            let manager = Unmanaged<MacInputManager>.fromOpaque(refcon).takeUnretainedValue()
+            return manager.handleTapEvent(type: type, event: event)
         }
-        
-        // Global event monitors (for capturing events when app is not frontmost)
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .keyDown, .keyUp, .flagsChanged]) { [weak self] event in
-            self?.handleGlobalEvent(event)
+
+        if let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: eventMask,
+            callback: callback,
+            userInfo: refcon
+        ) {
+            eventTap = tap
+            runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            if let source = runLoopSource {
+                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            }
+            CGEvent.tapEnable(tap: tap, enable: true)
+            isMonitoring = true
+            hasAccessibilityPermission = true
+            print("MacInputManager: CGEventTap started")
+        } else {
+            print("MacInputManager: Failed to create CGEventTap (grant Accessibility permission in System Settings)")
+            hasAccessibilityPermission = false
+            // Install read-only fallback monitor for dual-Command detection until Accessibility is granted
+            fallbackMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+                if let cg = event.cgEvent {
+                    self?.checkDualCommand(flags: cg.flags)
+                }
+            }
         }
-        
-        globalKeyboardMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
-            self?.handleGlobalKeyboardEvent(event)
-        }
-        
-        // Local event monitors (for when app is frontmost)
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel]) { [weak self] event in
-            return self?.handleLocalMouseEvent(event) ?? event
-        }
-        
-        localKeyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
-            return self?.handleLocalKeyboardEvent(event) ?? event
-        }
-        
-        isMonitoring = true
-        print("Input monitoring started")
     }
-    
+
     func stop() {
-        if let monitor = globalMouseMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalMouseMonitor = nil
+        setInputOwnership(false)
+
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let monitor = globalKeyboardMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalKeyboardMonitor = nil
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            runLoopSource = nil
         }
-        if let monitor = localMouseMonitor {
+        eventTap = nil
+
+        if let monitor = fallbackMonitor {
             NSEvent.removeMonitor(monitor)
-            localMouseMonitor = nil
+            fallbackMonitor = nil
         }
-        if let monitor = localKeyboardMonitor {
-            NSEvent.removeMonitor(monitor)
-            localKeyboardMonitor = nil
-        }
-        
+
         isMonitoring = false
         leftCommandPressed = false
         rightCommandPressed = false
-        commandPressTimes.removeAll()
-        mouseButtonsPressed.removeAll()
-        pressedKeys.removeAll()
-        
-        print("Input monitoring stopped")
     }
-    
+
     func setInputOwnership(_ ownedByIPad: Bool) {
         isOwnedByIPad = ownedByIPad
-        
+
         if ownedByIPad {
-            // Capture the current mouse position to avoid jumps
-            lastMouseLocation = NSEvent.mouseLocation
-            // Hide cursor on Mac (optional, but helps avoid confusion)
-            NSCursor.hide()
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
+            if !cursorHidden {
+                CGDisplayHideCursor(CGMainDisplayID())
+                cursorHidden = true
+            }
         } else {
-            NSCursor.unhide()
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
+            if cursorHidden {
+                CGDisplayShowCursor(CGMainDisplayID())
+                cursorHidden = false
+            }
         }
     }
-    
-    func sendTestEvent() {
-        // For testing - send a synthetic mouse move
-        let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 100, y: 100), mouseButton: .left)
-        event?.post(tap: .cghidEventTap)
-    }
-    
-    // MARK: - Permission Checking
-    
+
     private func checkPermissions() {
-        // Check accessibility
         hasAccessibilityPermission = AXIsProcessTrusted()
-        
-        // Check input monitoring (macOS 14+)
-        if #available(macOS 14.0, *) {
-            // There's no direct API to check, but we can try to create a monitor
-            // The system will prompt if needed
-            hasInputMonitoringPermission = true // Assume granted if we get here
-        } else {
-            hasInputMonitoringPermission = true // Not required on older macOS
-        }
+        hasInputMonitoringPermission = true
     }
-    
+
     func requestPermissions() {
-        // Request accessibility
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
         AXIsProcessTrustedWithOptions(options as CFDictionary)
-        
-        // Re-check after a delay
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.checkPermissions()
         }
     }
-    
-    // MARK: - Screen Dimensions
-    
-    private func updateScreenDimensions() {
-        if let mainScreen = NSScreen.main {
-            screenRect = mainScreen.frame
-        } else {
-            screenRect = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        }
-    }
-    
-    // MARK: - Global Event Handling (when app is not frontmost)
-    
-    private func handleGlobalEvent(_ event: NSEvent) {
-        guard isOwnedByIPad else { return }
-        
-        eventCount += 1
-        
-        switch event.type {
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            handleMouseMove(event)
-        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
-            handleMouseButton(event)
-        case .scrollWheel:
-            handleScrollWheel(event)
-        case .keyDown, .keyUp, .flagsChanged:
-            handleKeyboardEvent(event)
-        default:
-            break
-        }
-    }
-    
-    private func handleGlobalKeyboardEvent(_ event: NSEvent) {
-        // Always check for dual-Command, even when not owning iPad
-        checkDualCommand(event)
-        
-        if isOwnedByIPad {
-            handleKeyboardEvent(event)
-        }
-    }
-    
-    // MARK: - Local Event Handling (when app is frontmost)
-    
-    private func handleLocalMouseEvent(_ event: NSEvent) -> NSEvent? {
-        if isOwnedByIPad {
-            // Consume the event (don't let it propagate)
-            handleGlobalEvent(event)
-            return nil
-        }
-        return event
-    }
-    
-    private func handleLocalKeyboardEvent(_ event: NSEvent) -> NSEvent? {
-        checkDualCommand(event)
-        
-        if isOwnedByIPad {
-            handleKeyboardEvent(event)
-            return nil
-        }
-        return event
-    }
-    
-    // MARK: - Dual-Command Detection
-    
-    private func checkDualCommand(_ event: NSEvent) {
-        guard event.type == .flagsChanged else { return }
 
-        // NX_DEVICELCMDKEYMASK = 0x08, NX_DEVICERCMDKEYMASK = 0x10
-        let rawFlags = event.cgEvent?.flags.rawValue ?? 0
+    // MARK: - CGEventTap Handler
+
+    private func handleTapEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        if type == .flagsChanged {
+            checkDualCommand(flags: event.flags)
+        }
+
+        guard isOwnedByIPad else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        eventCount += 1
+
+        switch type {
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            let dx = Int16(clamping: event.getIntegerValueField(.mouseEventDeltaX))
+            let dy = Int16(clamping: event.getIntegerValueField(.mouseEventDeltaY))
+            if dx != 0 || dy != 0 {
+                ownershipManager?.sendMouseMove(x: 0, y: 0, deltaX: dx, deltaY: dy)
+            }
+            return nil
+
+        case .leftMouseDown:
+            ownershipManager?.sendMouseButton(button: .left, pressed: true, x: 0, y: 0)
+            return nil
+        case .leftMouseUp:
+            ownershipManager?.sendMouseButton(button: .left, pressed: false, x: 0, y: 0)
+            return nil
+        case .rightMouseDown:
+            ownershipManager?.sendMouseButton(button: .right, pressed: true, x: 0, y: 0)
+            return nil
+        case .rightMouseUp:
+            ownershipManager?.sendMouseButton(button: .right, pressed: false, x: 0, y: 0)
+            return nil
+        case .otherMouseDown:
+            let btnNum = event.getIntegerValueField(.mouseEventButtonNumber)
+            let button: CGMouseButton = (btnNum == 2) ? .center : (CGMouseButton(rawValue: UInt32(btnNum)) ?? .center)
+            ownershipManager?.sendMouseButton(button: button, pressed: true, x: 0, y: 0)
+            return nil
+        case .otherMouseUp:
+            let btnNum = event.getIntegerValueField(.mouseEventButtonNumber)
+            let button: CGMouseButton = (btnNum == 2) ? .center : (CGMouseButton(rawValue: UInt32(btnNum)) ?? .center)
+            ownershipManager?.sendMouseButton(button: button, pressed: false, x: 0, y: 0)
+            return nil
+
+        case .scrollWheel:
+            var dy = Int16(clamping: event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
+            var dx = Int16(clamping: event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
+            if dy == 0 {
+                let pointY = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+                if pointY != 0 {
+                    dy = Int16(clamping: pointY > 0 ? max(1, pointY / 8) : min(-1, pointY / 8))
+                }
+            }
+            if dx == 0 {
+                let pointX = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
+                if pointX != 0 {
+                    dx = Int16(clamping: pointX > 0 ? max(1, pointX / 8) : min(-1, pointX / 8))
+                }
+            }
+            if dx != 0 || dy != 0 {
+                ownershipManager?.sendScroll(deltaX: dx, deltaY: dy, x: 0, y: 0, isMomentum: false)
+            }
+            return nil
+
+        case .keyDown:
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            let mods = convertCGFlags(event.flags)
+            ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: true, modifiers: mods)
+            DispatchQueue.main.async { [weak self] in
+                self?.lastKeyEvent = "↓ Key: \(keyCode) Mods: \(mods)"
+            }
+            return nil
+
+        case .keyUp:
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            let mods = convertCGFlags(event.flags)
+            ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: false, modifiers: mods)
+            DispatchQueue.main.async { [weak self] in
+                self?.lastKeyEvent = "↑ Key: \(keyCode) Mods: \(mods)"
+            }
+            return nil
+
+        case .flagsChanged:
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            let mods = convertCGFlags(event.flags)
+            // Forward modifier key down/up & modifier bitmask to virtual HID keyboard
+            let isDown = isModifierKeyPressed(keyCode: keyCode, flags: event.flags)
+            ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: isDown, modifiers: mods)
+            return nil
+
+        default:
+            return Unmanaged.passUnretained(event)
+        }
+    }
+
+    private func isModifierKeyPressed(keyCode: UInt16, flags: CGEventFlags) -> Bool {
+        let raw = flags.rawValue
+        switch keyCode {
+        case 56: return (raw & 0x0000_0002) != 0 || flags.contains(.maskShift)    // Left Shift
+        case 60: return (raw & 0x0000_0004) != 0 || flags.contains(.maskShift)    // Right Shift
+        case 59: return (raw & 0x0000_0001) != 0 || flags.contains(.maskControl)  // Left Ctrl
+        case 62: return (raw & 0x0000_2000) != 0 || flags.contains(.maskControl)  // Right Ctrl
+        case 58: return (raw & 0x0000_0020) != 0 || flags.contains(.maskAlternate)// Left Option
+        case 61: return (raw & 0x0000_0040) != 0 || flags.contains(.maskAlternate)// Right Option
+        case 55: return (raw & 0x0000_0008) != 0                                  // Left Command
+        case 54: return (raw & 0x0000_0010) != 0                                  // Right Command
+        case 57: return flags.contains(.maskAlphaShift)
+        default: return false
+        }
+    }
+
+    private func checkDualCommand(flags: CGEventFlags) {
+        let rawFlags = flags.rawValue
         let newLeftDown = (rawFlags & 0x0000_0008) != 0
         let newRightDown = (rawFlags & 0x0000_0010) != 0
         let wasBothDown = leftCommandPressed && rightCommandPressed
@@ -245,150 +286,33 @@ class MacInputManager: ObservableObject {
         rightCommandPressed = newRightDown
 
         if newLeftDown && newRightDown && !wasBothDown {
-            triggerDualCommand()
-        }
-    }
-    
-    private func triggerDualCommand() {
-        let now = Date()
-        if let last = commandPressTimes.last, now.timeIntervalSince(last) < 0.3 {
-            return
-        }
-        commandPressTimes = [now]
+            let now = Date()
+            if now.timeIntervalSince(lastDualCommandTime) < 0.3 { return }
+            lastDualCommandTime = now
 
-        DispatchQueue.main.async { [weak self] in
-            self?.dualCommandCallback?()
+            DispatchQueue.main.async { [weak self] in
+                self?.dualCommandCallback?()
+            }
         }
     }
-    
-    // MARK: - Mouse Event Processing
-    
-    private func handleMouseMove(_ event: NSEvent) {
-        let screenLocation = NSEvent.mouseLocation
-        let deltaX = Int16(clamping: Int(screenLocation.x - lastMouseLocation.x))
-        let deltaY = Int16(clamping: Int(screenLocation.y - lastMouseLocation.y))
-        lastMousePosition = screenLocation
-        lastMouseLocation = screenLocation
 
-        let x = UInt16(clamping: Int(max(0, screenLocation.x)))
-        let y = UInt16(clamping: Int(max(0, screenLocation.y)))
-
-        ownershipManager?.sendMouseMove(x: x, y: y, deltaX: deltaX, deltaY: deltaY)
-    }
-    
-    private func handleMouseButton(_ event: NSEvent) {
-        let location = NSEvent.mouseLocation
-        lastMousePosition = location
-        
-        let button: CGMouseButton
-        let isDown: Bool
-        
-        switch event.type {
-        case .leftMouseDown:
-            button = .left
-            isDown = true
-        case .leftMouseUp:
-            button = .left
-            isDown = false
-        case .rightMouseDown:
-            button = .right
-            isDown = true
-        case .rightMouseUp:
-            button = .right
-            isDown = false
-        case .otherMouseDown:
-            button = .center
-            isDown = true
-        case .otherMouseUp:
-            button = .center
-            isDown = false
-        default:
-            return
-        }
-        
-        if isDown {
-            mouseButtonsPressed.insert(button)
-        } else {
-            mouseButtonsPressed.remove(button)
-        }
-        
-        let x = UInt16(clamping: Int(max(0, location.x)))
-        let y = UInt16(clamping: Int(max(0, location.y)))
-        ownershipManager?.sendMouseButton(button: button, pressed: isDown, x: x, y: y)
-    }
-    
-    private func handleScrollWheel(_ event: NSEvent) {
-        let location = NSEvent.mouseLocation
-        lastMousePosition = location
-        
-        // Scroll deltas
-        let deltaX = Int16(clamping: Int(event.scrollingDeltaX * 100))
-        let deltaY = Int16(clamping: Int(event.scrollingDeltaY * 100))
-        
-        // Check for momentum scrolling
-        let isMomentum = !event.momentumPhase.isEmpty
-        
-        let x = UInt16(clamping: Int(max(0, location.x)))
-        let y = UInt16(clamping: Int(max(0, location.y)))
-        ownershipManager?.sendScroll(deltaX: deltaX, deltaY: deltaY, x: x, y: y, isMomentum: isMomentum)
-    }
-    
-    // MARK: - Keyboard Event Processing
-    
-    private func handleKeyboardEvent(_ event: NSEvent) {
-        let keyCode = CGKeyCode(event.keyCode)
-        let isDown = event.type == .keyDown
-        
-        if isDown {
-            pressedKeys.insert(keyCode)
-        } else {
-            pressedKeys.remove(keyCode)
-        }
-        
-        // Update modifier flags
-        nsModifierFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-
-        // Convert to our protocol format
-        let modifiers = convertModifiers(nsModifierFlags)
-        
-        ownershipManager?.sendKeyEvent(keyCode: UInt16(keyCode), pressed: isDown, modifiers: modifiers)
-        
-        // Update UI
-        DispatchQueue.main.async { [weak self] in
-            self?.lastKeyEvent = "\(isDown ? "↓" : "↑") Key: \(keyCode) Mods: \(modifiers)"
-        }
-    }
-    
-    // MARK: - Coordinate Conversion
-    
-    private func convertToScreenCoordinates(_ windowLocation: CGPoint) -> CGPoint {
-        // NSEvent.locationInWindow is in window coordinates (origin at bottom-left of window)
-        // We need screen coordinates (origin at bottom-left of main screen)
-        // For global events, locationInWindow is already in screen coordinates
-        return windowLocation
-    }
-    
-    private func convertModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+    private func convertCGFlags(_ flags: CGEventFlags) -> UInt32 {
         var modifiers: UInt32 = 0
-
-        if flags.contains(.shift) { modifiers |= 1 << 1 }
-        if flags.contains(.control) { modifiers |= 1 << 2 }
-        if flags.contains(.option) { modifiers |= 1 << 3 }
-        if flags.contains(.command) { modifiers |= 1 << 4 }
-        if flags.contains(.numericPad) { modifiers |= 1 << 5 }
-        if flags.contains(.help) { modifiers |= 1 << 6 }
-        if flags.contains(.function) { modifiers |= 1 << 7 }
-        if flags.contains(.capsLock) { modifiers |= 1 << 0 }  // Caps Lock
-
+        if flags.contains(.maskAlphaShift) { modifiers |= 1 << 0 }
+        if flags.contains(.maskShift)      { modifiers |= 1 << 1 }
+        if flags.contains(.maskControl)    { modifiers |= 1 << 2 }
+        if flags.contains(.maskAlternate)  { modifiers |= 1 << 3 }
+        if flags.contains(.maskCommand)    { modifiers |= 1 << 4 }
         return modifiers
     }
-    
-    // MARK: - Screen Info for Protocol
-    
-    func getScreenInfo() -> (width: UInt16, height: UInt16, scale: UInt16) {
-        let width = UInt16(screenRect.width)
-        let height = UInt16(screenRect.height)
-        let scale = UInt16(65535)  // 1.0 in 16.16 fixed point (max UInt16)
-        return (width, height, scale)
+
+    private func convertModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+        var modifiers: UInt32 = 0
+        if flags.contains(.capsLock) { modifiers |= 1 << 0 }
+        if flags.contains(.shift)    { modifiers |= 1 << 1 }
+        if flags.contains(.control)  { modifiers |= 1 << 2 }
+        if flags.contains(.option)   { modifiers |= 1 << 3 }
+        if flags.contains(.command)  { modifiers |= 1 << 4 }
+        return modifiers
     }
 }

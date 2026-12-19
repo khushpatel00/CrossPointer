@@ -57,7 +57,7 @@ struct InputEventPayload {
     let keyCode: UInt16
     let reserved: UInt16
     
-    static let size = 20
+    static let size = 18
     
     func toData() -> Data {
         var data = Data()
@@ -75,8 +75,9 @@ struct InputEventPayload {
     
     static func fromData(_ data: Data) -> InputEventPayload? {
         guard data.count >= size else { return nil }
-        let eventType = InputEventType(rawValue: data[0]) ?? .mouseMove
-        let button = MouseButton(rawValue: data[1]) ?? .left
+        let base = data.startIndex
+        let eventType = InputEventType(rawValue: data[base]) ?? .mouseMove
+        let button = MouseButton(rawValue: data[base + 1]) ?? .left
         let x = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: UInt16.self).littleEndian }
         let y = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt16.self).littleEndian }
         let deltaX = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 6, as: Int16.self).littleEndian }
@@ -89,7 +90,7 @@ struct InputEventPayload {
 }
 
 // Message Header
-struct MessageHeader {
+struct MessageHeader: Equatable {
     let magic: UInt32 = 0x43505850
     let version: UInt8 = 1
     let messageType: MessageType
@@ -124,7 +125,7 @@ struct MessageHeader {
         return MessageHeader(messageType: messageType, payloadLength: payloadLength, sequenceNumber: sequenceNumber, timestamp: timestamp)
     }
     
-    private init(messageType: MessageType, payloadLength: UInt32, sequenceNumber: UInt32, timestamp: UInt64) {
+    init(messageType: MessageType, payloadLength: UInt32, sequenceNumber: UInt32, timestamp: UInt64) {
         self.messageType = messageType
         self.payloadLength = payloadLength
         self.sequenceNumber = sequenceNumber
@@ -137,7 +138,7 @@ class MessageParser {
     private var buffer = Data()
     private let headerSize = MessageHeader.size
     
-    enum ParseResult {
+    enum ParseResult: Equatable {
         case complete(Data, MessageHeader)
         case incomplete
         case error(String)
@@ -153,25 +154,25 @@ class MessageParser {
         let magic = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self).littleEndian }
         guard magic == 0x43505850 else {
             if let idx = findMagic() {
-                buffer.removeFirst(idx)
+                buffer = Data(buffer.dropFirst(idx))
                 return parseNext()
             }
             buffer.removeAll()
             return .error("Invalid magic")
         }
         
-        let version = buffer[4]
+        let version = buffer[buffer.startIndex + 4]
         guard version == 1 else { return .error("Version mismatch") }
         
-        let messageType = MessageType(rawValue: buffer[5]) ?? .error
+        let messageType = MessageType(rawValue: buffer[buffer.startIndex + 5]) ?? .error
         let payloadLength = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self).littleEndian }
         let sequenceNumber = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self).littleEndian }
         
         let totalSize = headerSize + Int(payloadLength)
         guard buffer.count >= totalSize else { return .incomplete }
         
-        let payload = buffer.subdata(in: headerSize..<totalSize)
-        buffer.removeFirst(totalSize)
+        let payload = Data(buffer[(buffer.startIndex + headerSize)..<(buffer.startIndex + totalSize)])
+        buffer = Data(buffer.dropFirst(totalSize))
         
         let header = MessageHeader(messageType: messageType, payloadLength: payloadLength, sequenceNumber: sequenceNumber, timestamp: 0)
         return .complete(payload, header)
@@ -179,8 +180,10 @@ class MessageParser {
     
     private func findMagic() -> Int? {
         let magicBytes: [UInt8] = [0x50, 0x58, 0x50, 0x43]
-        for i in 0..<buffer.count - 3 {
-            if buffer[i] == magicBytes[0] && buffer[i+1] == magicBytes[1] && buffer[i+2] == magicBytes[2] && buffer[i+3] == magicBytes[3] {
+        guard buffer.count >= 4 else { return nil }
+        let base = buffer.startIndex
+        for i in 0...(buffer.count - 4) {
+            if buffer[base + i] == magicBytes[0] && buffer[base + i + 1] == magicBytes[1] && buffer[base + i + 2] == magicBytes[2] && buffer[base + i + 3] == magicBytes[3] {
                 return i
             }
         }

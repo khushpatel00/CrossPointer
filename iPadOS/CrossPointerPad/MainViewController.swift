@@ -2,179 +2,170 @@
 //  MainViewController.swift
 //  CrossPointer iPad
 //
-//  Main UI for the iPad companion app
+//  Configuration, status & diagnostics UI for crosspointerd.
 //
 
 import UIKit
+import Combine
 
 class MainViewController: UIViewController {
-    
-    private var statusLabel: UILabel!
-    private var connectionLabel: UILabel!
-    private var ownershipLabel: UILabel!
-    private var eventLabel: UILabel!
-    private var statisticsLabel: UILabel!
-    private var toggleButton: UIButton!
-    
+
     private var usbManager: IPadUSBManager?
     private var inputManager: IPadInputManager?
     private var ownershipManager: IPadOwnershipManager?
-    
+    private var cancellables: Set<AnyCancellable> = []
+
+    private var connectionLabel: UILabel!
+    private var ownershipLabel: UILabel!
+    private var backendLabel: UILabel!
+    private var eventLabel: UILabel!
+    private var statisticsLabel: UILabel!
+    private var toggleButton: UIButton!
+    private var resetButton: UIButton!
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        
         setupUI()
         setupManagers()
     }
-    
+
     private func setupUI() {
         view.backgroundColor = .systemBackground
-        
-        // Stack view for layout
+
+        let scrollView = UIScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scrollView)
+
         let stackView = UIStackView()
         stackView.axis = .vertical
         stackView.spacing = 16
-        stackView.alignment = .fill
         stackView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stackView)
-        
+        scrollView.addSubview(stackView)
+
         NSLayoutConstraint.activate([
-            stackView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            stackView.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 24),
+            stackView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -24),
             stackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             stackView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
         ])
-        
-        // App title
+
+        // Header
+        let headerView = UIView()
         let titleLabel = UILabel()
         titleLabel.text = "CrossPointer"
         titleLabel.font = .systemFont(ofSize: 32, weight: .bold)
         titleLabel.textAlignment = .center
-        stackView.addArrangedSubview(titleLabel)
-        
+
         let subtitleLabel = UILabel()
-        subtitleLabel.text = "iPad Companion v0.1"
-        subtitleLabel.font = .systemFont(ofSize: 16)
+        subtitleLabel.text = "System HID Companion • Background Daemon Mode"
+        subtitleLabel.font = .systemFont(ofSize: 15)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
-        stackView.addArrangedSubview(subtitleLabel)
-        
-        // Status section
-        let statusCard = createCard()
-        let statusStack = UIStackView()
-        statusStack.axis = .vertical
-        statusStack.spacing = 8
-        statusCard.addSubview(statusStack)
-        statusStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let headerStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        headerStack.axis = .vertical
+        headerStack.spacing = 6
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        headerView.addSubview(headerStack)
         NSLayoutConstraint.activate([
-            statusStack.topAnchor.constraint(equalTo: statusCard.topAnchor, constant: 16),
-            statusStack.bottomAnchor.constraint(equalTo: statusCard.bottomAnchor, constant: -16),
-            statusStack.leadingAnchor.constraint(equalTo: statusCard.leadingAnchor, constant: 16),
-            statusStack.trailingAnchor.constraint(equalTo: statusCard.trailingAnchor, constant: -16),
+            headerStack.topAnchor.constraint(equalTo: headerView.topAnchor),
+            headerStack.bottomAnchor.constraint(equalTo: headerView.bottomAnchor),
+            headerStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor),
+            headerStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor),
         ])
-        
+        stackView.addArrangedSubview(headerView)
+
+        // Daemon & Connection Status Card
+        let statusCard = createCard()
+        let statusStack = makeCardStack(in: statusCard)
         let statusTitle = UILabel()
-        statusTitle.text = "Connection Status"
+        statusTitle.text = "Daemon & USB Status"
         statusTitle.font = .systemFont(ofSize: 18, weight: .semibold)
         statusStack.addArrangedSubview(statusTitle)
-        
+
         connectionLabel = UILabel()
-        connectionLabel.text = "Listening for Mac..."
-        connectionLabel.font = .systemFont(ofSize: 16)
-        connectionLabel.textColor = .secondaryLabel
+        connectionLabel.text = "Checking crosspointerd..."
+        connectionLabel.font = .systemFont(ofSize: 16, weight: .medium)
+        connectionLabel.numberOfLines = 0
         statusStack.addArrangedSubview(connectionLabel)
-        
+
         ownershipLabel = UILabel()
         ownershipLabel.text = "Input: Mac"
         ownershipLabel.font = .systemFont(ofSize: 16, weight: .medium)
-        ownershipLabel.textColor = .systemGreen
         statusStack.addArrangedSubview(ownershipLabel)
-        
+
+        backendLabel = UILabel()
+        backendLabel.text = "HID Backend: Checking..."
+        backendLabel.font = .systemFont(ofSize: 14)
+        backendLabel.textColor = .secondaryLabel
+        backendLabel.numberOfLines = 0
+        statusStack.addArrangedSubview(backendLabel)
         stackView.addArrangedSubview(statusCard)
-        
-        // Last event
+
+        // Last Event Card
         let eventCard = createCard()
-        let eventStack = UIStackView()
-        eventStack.axis = .vertical
-        eventStack.spacing = 8
-        eventCard.addSubview(eventStack)
-        eventStack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            eventStack.topAnchor.constraint(equalTo: eventCard.topAnchor, constant: 16),
-            eventStack.bottomAnchor.constraint(equalTo: eventCard.bottomAnchor, constant: -16),
-            eventStack.leadingAnchor.constraint(equalTo: eventCard.leadingAnchor, constant: 16),
-            eventStack.trailingAnchor.constraint(equalTo: eventCard.trailingAnchor, constant: -16),
-        ])
-        
+        let eventStack = makeCardStack(in: eventCard)
         let eventTitle = UILabel()
-        eventTitle.text = "Last Event"
+        eventTitle.text = "Diagnostics"
         eventTitle.font = .systemFont(ofSize: 18, weight: .semibold)
         eventStack.addArrangedSubview(eventTitle)
-        
+
         eventLabel = UILabel()
-        eventLabel.text = "Waiting for connection..."
+        eventLabel.text = "Waiting for daemon..."
         eventLabel.font = .systemFont(ofSize: 14)
         eventLabel.textColor = .secondaryLabel
-        eventLabel.numberOfLines = 3
+        eventLabel.numberOfLines = 0
         eventStack.addArrangedSubview(eventLabel)
-        
         stackView.addArrangedSubview(eventCard)
-        
-        // Statistics
+
+        // Statistics Card
         let statsCard = createCard()
-        let statsStack = UIStackView()
-        statsStack.axis = .vertical
-        statsStack.spacing = 8
-        statsCard.addSubview(statsStack)
-        statsStack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            statsStack.topAnchor.constraint(equalTo: statsCard.topAnchor, constant: 16),
-            statsStack.bottomAnchor.constraint(equalTo: statsCard.bottomAnchor, constant: -16),
-            statsStack.leadingAnchor.constraint(equalTo: statsCard.leadingAnchor, constant: 16),
-            statsStack.trailingAnchor.constraint(equalTo: statsCard.trailingAnchor, constant: -16),
-        ])
-        
+        let statsStack = makeCardStack(in: statsCard)
         let statsTitle = UILabel()
-        statsTitle.text = "Statistics"
+        statsTitle.text = "Daemon Statistics"
         statsTitle.font = .systemFont(ofSize: 18, weight: .semibold)
         statsStack.addArrangedSubview(statsTitle)
-        
+
         statisticsLabel = UILabel()
-        statisticsLabel.text = "Bytes sent: 0\nBytes received: 0\nPackets sent: 0\nPackets received: 0"
-        statisticsLabel.font = .systemFont(ofSize: 14)
+        statisticsLabel.text = "Bytes sent: 0\nBytes received: 0\nPackets sent: 0\nPackets received: 0\nHID events injected: 0\nErrors: 0"
+        statisticsLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         statisticsLabel.textColor = .secondaryLabel
         statisticsLabel.numberOfLines = 0
         statsStack.addArrangedSubview(statisticsLabel)
-        
         stackView.addArrangedSubview(statsCard)
-        
-        // Toggle button
+
+        // Action Buttons
         toggleButton = UIButton(type: .system)
-        toggleButton.setTitle("Release to Mac", for: .normal)
-        toggleButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
-        toggleButton.backgroundColor = .systemRed
+        toggleButton.setTitle("Request Control", for: .normal)
+        toggleButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        toggleButton.backgroundColor = .systemBlue
         toggleButton.setTitleColor(.white, for: .normal)
         toggleButton.layer.cornerRadius = 12
         toggleButton.addTarget(self, action: #selector(toggleOwnership), for: .touchUpInside)
         toggleButton.isEnabled = false
-        toggleButton.translatesAutoresizingMaskIntoConstraints = false
-        toggleButton.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        toggleButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
         stackView.addArrangedSubview(toggleButton)
-        
-        // Info label
-        let infoLabel = UILabel()
-        infoLabel.text = "Press both Command (⌘) keys on Mac to toggle control"
-        infoLabel.font = .systemFont(ofSize: 12)
-        infoLabel.textColor = .tertiaryLabel
-        infoLabel.textAlignment = .center
-        infoLabel.numberOfLines = 0
-        stackView.addArrangedSubview(infoLabel)
-        
-        // Spacer
-        let spacer = UIView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
-        stackView.addArrangedSubview(spacer)
+
+        resetButton = UIButton(type: .system)
+        resetButton.setTitle("Reset Daemon Statistics", for: .normal)
+        resetButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        resetButton.addTarget(self, action: #selector(resetStats), for: .touchUpInside)
+        stackView.addArrangedSubview(resetButton)
+
+        let noteLabel = UILabel()
+        noteLabel.text = "USB transport & virtual HID input run inside the background daemon (com.crosspointer.input). You can minimize or close this app without affecting mouse or keyboard control."
+        noteLabel.font = .systemFont(ofSize: 13)
+        noteLabel.textColor = .secondaryLabel
+        noteLabel.textAlignment = .center
+        noteLabel.numberOfLines = 0
+        stackView.addArrangedSubview(noteLabel)
     }
-    
+
     private func createCard() -> UIView {
         let card = UIView()
         card.backgroundColor = .secondarySystemBackground
@@ -182,115 +173,97 @@ class MainViewController: UIViewController {
         card.translatesAutoresizingMaskIntoConstraints = false
         return card
     }
-    
+
+    private func makeCardStack(in card: UIView) -> UIStackView {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+        ])
+        return stack
+    }
+
     private func setupManagers() {
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
-        
         usbManager = appDelegate.usbManager
         inputManager = appDelegate.inputManager
         ownershipManager = appDelegate.ownershipManager
-        
-        // Observe changes
-        usbManager?.objectWillChange.sink { [weak self] _ in
-            self?.updateConnectionStatus()
-        }.store(in: &cancellables)
-        
-        inputManager?.objectWillChange.sink { [weak self] _ in
-            self?.updateEventStatus()
-        }.store(in: &cancellables)
-        
-        ownershipManager?.objectWillChange.sink { [weak self] _ in
-            self?.updateOwnershipStatus()
-        }.store(in: &cancellables)
-        
-        // Initial update
-        updateConnectionStatus()
-        updateOwnershipStatus()
-        updateEventStatus()
-        
-        // Start statistics timer
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.updateStatistics()
-        }
-    }
-    
-    private var cancellables: Set<AnyCancellable> = []
-    
-    private func updateConnectionStatus() {
-        guard let usbManager = usbManager else { return }
-        
-        DispatchQueue.main.async { [weak self] in
-            self?.connectionLabel.text = usbManager.connectionState.description
-            
-            switch usbManager.connectionState {
-            case .connected:
-                self?.connectionLabel.textColor = .systemGreen
-                self?.toggleButton.isEnabled = true
-            case .listening:
-                self?.connectionLabel.textColor = .systemYellow
-                self?.toggleButton.isEnabled = false
-            case .disconnected, .failed:
-                self?.connectionLabel.textColor = .systemRed
-                self?.toggleButton.isEnabled = false
+
+        usbManager?.$latestSnapshot
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshUI()
             }
-        }
+            .store(in: &cancellables)
+
+        usbManager?.$connectionState
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshUI()
+            }
+            .store(in: &cancellables)
+
+        refreshUI()
     }
-    
-    private func updateOwnershipStatus() {
-        guard let ownershipManager = ownershipManager else { return }
-        
-        DispatchQueue.main.async { [weak self] in
-            if ownershipManager.isOwnedByMac {
-                self?.ownershipLabel.text = "Input: iPad (controlling)"
-                self?.ownershipLabel.textColor = .systemBlue
-                self?.toggleButton.setTitle("Release to Mac", for: .normal)
-                self?.toggleButton.backgroundColor = .systemRed
+
+    private func refreshUI() {
+        guard let usbManager = usbManager else { return }
+
+        connectionLabel.text = usbManager.connectionState.description
+        switch usbManager.connectionState {
+        case .connected:
+            connectionLabel.textColor = .systemGreen
+            toggleButton.isEnabled = true
+        case .listening:
+            connectionLabel.textColor = .systemYellow
+            toggleButton.isEnabled = false
+        case .daemonUnavailable, .failed:
+            connectionLabel.textColor = .systemRed
+            toggleButton.isEnabled = false
+        }
+
+        if let s = usbManager.latestSnapshot {
+            backendLabel.text = "HID Backend: \(s.hidBackend)\nMouse ready: \(s.virtualMouseReady ? "Yes" : "No") • Keyboard ready: \(s.virtualKeyboardReady ? "Yes" : "No")"
+            eventLabel.text = s.diagnosticMessage.isEmpty ? s.lastEvent : "\(s.lastEvent)\n\n\(s.diagnosticMessage)"
+            if s.ownedByMac {
+                ownershipLabel.text = "Input: iPad (System HID active)"
+                ownershipLabel.textColor = .systemBlue
+                toggleButton.setTitle("Release to Mac", for: .normal)
+                toggleButton.backgroundColor = .systemRed
             } else {
-                self?.ownershipLabel.text = "Input: Mac"
-                self?.ownershipLabel.textColor = .systemGreen
-                self?.toggleButton.setTitle("Request Control", for: .normal)
-                self?.toggleButton.backgroundColor = .systemBlue
+                ownershipLabel.text = "Input: Mac"
+                ownershipLabel.textColor = .systemGreen
+                toggleButton.setTitle("Request Control", for: .normal)
+                toggleButton.backgroundColor = .systemBlue
             }
+
+            let sent = ByteCountFormatter.string(fromByteCount: Int64(s.bytesSent), countStyle: .binary)
+            let received = ByteCountFormatter.string(fromByteCount: Int64(s.bytesReceived), countStyle: .binary)
+            statisticsLabel.text = "Bytes sent: \(sent)\nBytes received: \(received)\nPackets sent: \(s.packetsSent)\nPackets received: \(s.packetsReceived)\nHID events injected: \(s.eventsInjected)\nErrors: \(s.errors)"
+        } else {
+            backendLabel.text = "HID Backend: Daemon not reachable on 127.0.0.1:27016"
+            eventLabel.text = "Install crosspointer-input.deb in Sileo so crosspointerd runs continuously in the background."
+            ownershipLabel.text = "Input: Mac"
+            ownershipLabel.textColor = .secondaryLabel
         }
     }
-    
-    private func updateEventStatus() {
-        guard let inputManager = inputManager else { return }
-        
-        DispatchQueue.main.async { [weak self] in
-            self?.eventLabel.text = inputManager.lastEventDescription
-        }
-    }
-    
-    private func updateStatistics() {
-        guard let usbManager = usbManager else { return }
-        
-        let stats = usbManager.statistics
-        let sent = ByteCountFormatter.string(fromByteCount: Int64(stats.bytesSent), countStyle: .binary)
-        let received = ByteCountFormatter.string(fromByteCount: Int64(stats.bytesReceived), countStyle: .binary)
-        
-        DispatchQueue.main.async { [weak self] in
-            self?.statisticsLabel.text = "Bytes sent: \(sent)\nBytes received: \(received)\nPackets sent: \(stats.packetsSent)\nPackets received: \(stats.packetsReceived)\nErrors: \(stats.errors)"
-        }
-    }
-    
+
     @objc private func toggleOwnership() {
         guard let ownershipManager = ownershipManager else { return }
-        
         if ownershipManager.isOwnedByMac {
-            ownershipManager.handleOwnershipRelease()
+            ownershipManager.releaseControl()
         } else {
-            ownershipManager.handleOwnershipRequest()
+            ownershipManager.requestControl()
         }
     }
-    
-    func updateOwnershipStatus(_ granted: Bool) {
-        // Called from AppDelegate
-        DispatchQueue.main.async { [weak self] in
-            self?.updateOwnershipStatus()
-        }
+
+    @objc private func resetStats() {
+        ownershipManager?.resetStats()
     }
 }
-
-// Need Combine for publishers
-import Combine

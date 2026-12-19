@@ -132,73 +132,67 @@ class OwnershipManager: ObservableObject {
     
     func sendMouseMove(x: UInt16, y: UInt16, deltaX: Int16, deltaY: Int16) {
         guard isOwnedByIPad else { return }
-        
-        // Map coordinates from Mac screen to iPad screen
-        let mappedX = mapX(x)
-        let mappedY = mapY(y)
-        
+
+        // Relative HID deltas are forwarded directly; iPadOS backboardd owns cursor positioning & orientation.
         let event = InputEventPayload(
             eventType: .mouseMove,
             button: .left,
-            x: mappedX,
-            y: mappedY,
+            x: x,
+            y: y,
             deltaX: deltaX,
             deltaY: deltaY,
             modifiers: inputManager?.modifierFlags ?? 0,
             keyCode: 0,
             reserved: 0
         )
-        
+
         usbManager?.sendInputEvent(event)
     }
-    
+
     func sendMouseButton(button: CGMouseButton, pressed: Bool, x: UInt16, y: UInt16) {
         guard isOwnedByIPad else { return }
-        
-        let mappedX = mapX(x)
-        let mappedY = mapY(y)
-        
+
         let mouseButton: MouseButton
         switch button {
         case .left: mouseButton = .left
         case .right: mouseButton = .right
         case .center: mouseButton = .middle
-        @unknown default: mouseButton = .left
+        default:
+            if button.rawValue == 3 { mouseButton = .button4 }
+            else if button.rawValue == 4 { mouseButton = .button5 }
+            else { mouseButton = .left }
         }
-        
+
         let event = InputEventPayload(
             eventType: pressed ? .mouseDown : .mouseUp,
             button: mouseButton,
-            x: mappedX,
-            y: mappedY,
+            x: x,
+            y: y,
             deltaX: 0,
             deltaY: 0,
             modifiers: inputManager?.modifierFlags ?? 0,
             keyCode: 0,
             reserved: 0
         )
-        
+
         usbManager?.sendInputEvent(event)
     }
-    
+
     func sendScroll(deltaX: Int16, deltaY: Int16, x: UInt16, y: UInt16, isMomentum: Bool) {
         guard isOwnedByIPad else { return }
-        
-        let mappedX = mapX(x)
-        let mappedY = mapY(y)
-        
+
         let event = InputEventPayload(
             eventType: .scroll,
             button: .left,
-            x: mappedX,
-            y: mappedY,
+            x: x,
+            y: y,
             deltaX: deltaX,
             deltaY: deltaY,
             modifiers: inputManager?.modifierFlags ?? 0,
             keyCode: 0,
             reserved: isMomentum ? 1 : 0
         )
-        
+
         usbManager?.sendInputEvent(event)
     }
     

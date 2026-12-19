@@ -1,0 +1,9 @@
+Package: com.crosspointer.input
+Name: CrossPointer Input Daemon
+Version: 0.2.0
+Architecture: iphoneos-arm64
+Description: Genuine system-level virtual HID mouse and keyboard daemon for CrossPointer on rootless iPadOS 15 (Dopamine). Listens on USB port 27015 independently of the companion app.
+Maintainer: CrossPointer
+Author: CrossPointer
+Section: System
+Depends: firmware (>= 15.0), firmware (<= 15.9)
