@@ -130,6 +130,10 @@ class MacInputManager: ObservableObject {
         isOwnedByIPad = ownedByIPad
 
         if ownedByIPad {
+            // Lock Mac cursor at center of main display so it never hits screen edges
+            let bounds = CGDisplayBounds(CGMainDisplayID())
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            CGWarpMouseCursorPosition(center)
             CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
             if !cursorHidden {
                 CGDisplayHideCursor(CGMainDisplayID())
@@ -232,6 +236,16 @@ class MacInputManager: ObservableObject {
         case .keyDown:
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let mods = convertCGFlags(event.flags)
+            // Emergency / frontmost quit: ⌘Q when CrossPointerMac is active, or ⌃⌥⌘Q anywhere
+            let isCmdQ = (keyCode == 12) && event.flags.contains(.maskCommand)
+            let isEmergencyQuit = isCmdQ && event.flags.contains(.maskControl) && event.flags.contains(.maskAlternate)
+            let isFrontmostCmdQ = isCmdQ && NSApplication.shared.isActive && !event.flags.contains(.maskShift) && !event.flags.contains(.maskControl) && !event.flags.contains(.maskAlternate)
+            if isEmergencyQuit || isFrontmostCmdQ {
+                DispatchQueue.main.async {
+                    NSApplication.shared.terminate(nil)
+                }
+                return nil
+            }
             ownershipManager?.sendKeyEvent(keyCode: keyCode, pressed: true, modifiers: mods)
             DispatchQueue.main.async { [weak self] in
                 self?.lastKeyEvent = "↓ Key: \(keyCode) Mods: \(mods)"

@@ -22,6 +22,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Initialize managers
         setupManagers()
 
+        // Build standard macOS menu bar shortcuts (⌘Q, ⌘W, ⌘,, ⌘T, ⌘R)
+        setupMainMenu()
+
         // Create status bar item
         setupStatusBar()
 
@@ -118,6 +121,48 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         updateStatusBar(connected: false, deviceName: nil)
+        rebuildMenu()
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App Menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "CrossPointer")
+        appMenu.addItem(NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(NSMenuItem(title: "Hide CrossPointer", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(NSMenuItem(title: "Quit CrossPointer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenuItem.submenu = appMenu
+
+        // Control Menu
+        let controlMenuItem = NSMenuItem()
+        mainMenu.addItem(controlMenuItem)
+        let controlMenu = NSMenu(title: "Control")
+        let toggleItem = NSMenuItem(title: "Toggle iPad Control", action: #selector(toggleOwnership), keyEquivalent: "t")
+        toggleItem.target = self
+        controlMenu.addItem(toggleItem)
+        let reconnectItem = NSMenuItem(title: "Reconnect USB", action: #selector(reconnectUSB), keyEquivalent: "r")
+        reconnectItem.target = self
+        controlMenu.addItem(reconnectItem)
+        controlMenuItem.submenu = controlMenu
+
+        // Window Menu
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        let showItem = NSMenuItem(title: "Show Main Window", action: #selector(showWindow), keyEquivalent: "1")
+        showItem.target = self
+        windowMenu.addItem(showItem)
+        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenuItem.submenu = windowMenu
+
+        NSApplication.shared.mainMenu = mainMenu
+        NSApplication.shared.windowsMenu = windowMenu
     }
 
     private func updateStatusBar(connected: Bool, deviceName: String?) {
@@ -215,6 +260,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleOwnership() {
         ownershipManager?.toggleOwnership()
+    }
+
+    @objc private func reconnectUSB() {
+        usbManager?.reconnect()
     }
 
     @objc private func showWindow() {
