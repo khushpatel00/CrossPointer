@@ -92,6 +92,7 @@ class TransportManager: ObservableObject, InputTransportDelegate {
     @Published var connectionState: USBConnectionState = .disconnected
     @Published var deviceInfo: USBDeviceInfo?
     @Published var statistics = USBStatistics()
+    @Published var movementPathDescription: String = "Disconnected"
 
     @Published var wiredFrequency: InputFrequencyMode {
         didSet {
@@ -325,32 +326,11 @@ class TransportManager: ObservableObject, InputTransportDelegate {
                         os_unfair_lock_lock(&self.statsLock)
                         self.rawErrors += 1
                         os_unfair_lock_unlock(&self.statsLock)
+                        self.sendControlMovementFallback(dx: dx, dy: dy, transport: transport)
                     }
                 }
             } else {
-                let payload = InputEventPayload(
-                    eventType: .mouseMove,
-                    button: .left,
-                    x: 0,
-                    y: 0,
-                    deltaX: dx,
-                    deltaY: dy,
-                    modifiers: 0,
-                    keyCode: 0,
-                    reserved: 0
-                )
-                let data = self.messageBuilder.buildInputEvent(payload)
-                transport.sendControl(data) { [weak self] result in
-                    guard let self = self else { return }
-                    if case .success(let count) = result {
-                        os_unfair_lock_lock(&self.statsLock)
-                        self.rawBytesSent += UInt64(count)
-                        self.rawPacketsSent += 1
-                        self.lastActivity = Date()
-                        os_unfair_lock_unlock(&self.statsLock)
-                        self.monitor.recordSentPacket(isMovement: true)
-                    }
-                }
+                self.sendControlMovementFallback(dx: dx, dy: dy, transport: transport)
             }
         }
 
@@ -362,6 +342,32 @@ class TransportManager: ObservableObject, InputTransportDelegate {
         rateScheduler.onStateSync = { [weak self] buttonMask, modifiers in
             guard let self = self, self.ownershipManager?.isOwnedByIPad == true else { return }
             self.sendControlPacket(self.messageBuilder.buildInputStateSync(buttonMask: buttonMask, modifiers: modifiers))
+        }
+    }
+
+    private func sendControlMovementFallback(dx: Int16, dy: Int16, transport: InputTransport) {
+        let payload = InputEventPayload(
+            eventType: .mouseMove,
+            button: .left,
+            x: 0,
+            y: 0,
+            deltaX: dx,
+            deltaY: dy,
+            modifiers: 0,
+            keyCode: 0,
+            reserved: 0
+        )
+        let data = messageBuilder.buildInputEvent(payload)
+        transport.sendControl(data) { [weak self] result in
+            guard let self = self else { return }
+            if case .success(let count) = result {
+                os_unfair_lock_lock(&self.statsLock)
+                self.rawBytesSent += UInt64(count)
+                self.rawPacketsSent += 1
+                self.lastActivity = Date()
+                os_unfair_lock_unlock(&self.statsLock)
+                self.monitor.recordSentPacket(isMovement: true)
+            }
         }
     }
 
@@ -532,6 +538,9 @@ class TransportManager: ObservableObject, InputTransportDelegate {
             sendConfigUpdate()
             startPingTimer()
 
+        case .udpProbeAck:
+            transport.confirmFastDatagram(payload: payload)
+
         case .ownershipGrant:
             DispatchQueue.main.async {
                 self.ownershipManager?.handleOwnershipGranted()
@@ -583,8 +592,12 @@ class TransportManager: ObservableObject, InputTransportDelegate {
         snap.lastActivity = lastActivity
         os_unfair_lock_unlock(&statsLock)
 
+        let pathDesc = activeTransport?.movementPathDescription ?? "Disconnected"
         DispatchQueue.main.async {
             self.statistics = snap
+            if self.movementPathDescription != pathDesc {
+                self.movementPathDescription = pathDesc
+            }
         }
     }
 

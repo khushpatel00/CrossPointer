@@ -68,7 +68,7 @@ struct MainWindowView: View {
                     }
 
                     if let deviceInfo = transportManager.deviceInfo {
-                        Text("Endpoint: \(deviceInfo.description)")
+                        Text("Endpoint: \(deviceInfo.description) • Path: \(transportManager.movementPathDescription)")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

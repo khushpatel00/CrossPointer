@@ -36,6 +36,7 @@ typedef NS_ENUM(uint8_t, CPMessageType) {
     CPMessageTypeOwnershipGrant   = 0x21,
     CPMessageTypeOwnershipRelease = 0x22,
     CPMessageTypeConfigUpdate     = 0x30,
+    CPMessageTypeUDPProbeAck      = 0x31,
     CPMessageTypePing             = 0xF0,
     CPMessageTypePong             = 0xF1,
     CPMessageTypeTelemetryReport  = 0xF2,
@@ -76,6 +77,7 @@ static inline uint64_t CPMonotonicNs(void) {
 
 @interface CrossPointerDaemon () {
     os_unfair_lock _statsLock;
+    os_unfair_lock _udpLock;
     uint8_t _udpSessionKey[32];
     uint32_t _udpSessionID;
     uint32_t _lastUDPSeq;
@@ -118,6 +120,11 @@ static inline uint64_t CPMonotonicNs(void) {
 @property (nonatomic, assign) uint64_t eventsInjected;
 @property (nonatomic, assign) uint64_t droppedPackets;
 @property (nonatomic, assign) uint64_t outOfOrderPackets;
+@property (nonatomic, assign) uint64_t udpMovementPacketsReceived;
+@property (nonatomic, assign) uint64_t udpMovementPacketsDropped;
+@property (nonatomic, assign) uint64_t tcpMovementPacketsReceived;
+@property (nonatomic, assign) int16_t lastDecodedDeltaX;
+@property (nonatomic, assign) int16_t lastDecodedDeltaY;
 @property (nonatomic, assign) uint64_t errorsCount;
 @property (nonatomic, assign) uint32_t txSequence;
 
@@ -141,6 +148,7 @@ static inline uint64_t CPMonotonicNs(void) {
     self = [super init];
     if (self) {
         _statsLock = OS_UNFAIR_LOCK_INIT;
+        _udpLock = OS_UNFAIR_LOCK_INIT;
         _hidDevice = [[VirtualHIDDevice alloc] init];
         _usbQueue = dispatch_queue_create("com.crosspointer.input.usb", DISPATCH_QUEUE_SERIAL);
         _wifiQueue = dispatch_queue_create("com.crosspointer.input.wifi", DISPATCH_QUEUE_SERIAL);
@@ -245,11 +253,13 @@ static inline uint64_t CPMonotonicNs(void) {
 }
 
 - (void)regenerateUDPSessionKey {
+    os_unfair_lock_lock(&_udpLock);
     (void)SecRandomCopyBytes(kSecRandomDefault, sizeof(_udpSessionKey), _udpSessionKey);
     uint32_t sid = 0;
     (void)SecRandomCopyBytes(kSecRandomDefault, sizeof(sid), &sid);
     _udpSessionID = (sid == 0) ? 1 : sid;
     _lastUDPSeq = 0;
+    os_unfair_lock_unlock(&_udpLock);
 }
 
 - (NSData *)derivePSKData {
@@ -586,34 +596,63 @@ static inline uint64_t CPMonotonicNs(void) {
     });
 }
 
-#pragma mark - Wireless Encrypted UDP Fast Path (Port 27017)
+#pragma mark - Wireless Encrypted UDP Fast Path (Port 27017, Dual-Stack IPv6/IPv4)
 
 - (void)runUDPListener {
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0) {
-        NSLog(@"[crosspointerd] UDP socket() failed: %s", strerror(errno));
-        return;
+    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    BOOL usingDualStackV6 = NO;
+    if (fd >= 0) {
+        int yes = 1;
+        int v6only = 0;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+        int rcvBuf = 262144;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
+
+        struct sockaddr_in6 addr6;
+        memset(&addr6, 0, sizeof(addr6));
+        addr6.sin6_family = AF_INET6;
+        addr6.sin6_port = htons(CP_WIFI_UDP_PORT);
+        addr6.sin6_addr = in6addr_any;
+
+        if (bind(fd, (struct sockaddr *)&addr6, sizeof(addr6)) == 0) {
+            usingDualStackV6 = YES;
+        } else {
+            NSLog(@"[crosspointerd] Dual-stack UDP bind(:%d) failed (%s), falling back to IPv4", CP_WIFI_UDP_PORT, strerror(errno));
+            close(fd);
+            fd = -1;
+        }
     }
 
-    int yes = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
-    int rcvBuf = 262144;
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
+    if (fd < 0) {
+        fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd < 0) {
+            NSLog(@"[crosspointerd] UDP socket() failed: %s", strerror(errno));
+            return;
+        }
 
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(CP_WIFI_UDP_PORT);
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        int yes = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+        int rcvBuf = 262144;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, sizeof(rcvBuf));
 
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        NSLog(@"[crosspointerd] UDP bind(:%d) failed: %s", CP_WIFI_UDP_PORT, strerror(errno));
-        close(fd);
-        return;
+        struct sockaddr_in addr4;
+        memset(&addr4, 0, sizeof(addr4));
+        addr4.sin_family = AF_INET;
+        addr4.sin_port = htons(CP_WIFI_UDP_PORT);
+        addr4.sin_addr.s_addr = htonl(INADDR_ANY);
+
+        if (bind(fd, (struct sockaddr *)&addr4, sizeof(addr4)) < 0) {
+            NSLog(@"[crosspointerd] UDP IPv4 bind(:%d) failed: %s", CP_WIFI_UDP_PORT, strerror(errno));
+            close(fd);
+            return;
+        }
     }
 
     self.udpFD = fd;
-    NSLog(@"[crosspointerd] UDP fast-path listening on :%d", CP_WIFI_UDP_PORT);
+    NSLog(@"[crosspointerd] UDP fast-path listening on :%d (%@)",
+          CP_WIFI_UDP_PORT,
+          usingDualStackV6 ? @"IPv6+IPv4 dual-stack" : @"IPv4 only");
 
     uint8_t pkt[128];
     while (self.isRunning && self.udpFD == fd) {
@@ -623,6 +662,7 @@ static inline uint64_t CPMonotonicNs(void) {
         } else if (n > 0) {
             os_unfair_lock_lock(&_statsLock);
             self.droppedPackets++;
+            self.udpMovementPacketsDropped++;
             os_unfair_lock_unlock(&_statsLock);
         } else if (n < 0 && errno == EINTR) {
             continue;
@@ -641,16 +681,27 @@ static inline uint64_t CPMonotonicNs(void) {
     uint32_t sid = CFSwapInt32LittleToHost(sidLE);
     uint32_t seq = CFSwapInt32LittleToHost(seqLE);
 
-    if (sid != _udpSessionID || !self.ownedByMac) {
+    uint32_t expectedSID = 0;
+    uint8_t sessionKey[32];
+    os_unfair_lock_lock(&_udpLock);
+    expectedSID = _udpSessionID;
+    memcpy(sessionKey, _udpSessionKey, sizeof(sessionKey));
+    os_unfair_lock_unlock(&_udpLock);
+
+    if (sid != expectedSID) {
         os_unfair_lock_lock(&_statsLock);
         self.droppedPackets++;
+        uint64_t drops = ++self.udpMovementPacketsDropped;
         os_unfair_lock_unlock(&_statsLock);
+        if (drops == 1) {
+            NSLog(@"[crosspointerd] UDP drop: session mismatch got=0x%08x expected=0x%08x", sid, expectedSID);
+        }
         return;
     }
 
     // Verify 12-byte truncated HMAC-SHA256
     uint8_t expectedHmac[CC_SHA256_DIGEST_LENGTH];
-    CCHmac(kCCHmacAlgSHA256, _udpSessionKey + 16, 16, pkt, 24, expectedHmac);
+    CCHmac(kCCHmacAlgSHA256, sessionKey + 16, 16, pkt, 24, expectedHmac);
     uint8_t diff = 0;
     for (int i = 0; i < 12; i++) {
         diff |= (pkt[24 + i] ^ expectedHmac[i]);
@@ -658,20 +709,13 @@ static inline uint64_t CPMonotonicNs(void) {
     if (diff != 0) {
         os_unfair_lock_lock(&_statsLock);
         self.droppedPackets++;
+        uint64_t drops = ++self.udpMovementPacketsDropped;
         os_unfair_lock_unlock(&_statsLock);
+        if (drops == 1) {
+            NSLog(@"[crosspointerd] UDP drop: HMAC mismatch seq=%u", seq);
+        }
         return;
     }
-
-    // Reject stale/duplicate movement packets & track real packet loss
-    if (seq <= _lastUDPSeq) {
-        os_unfair_lock_lock(&_statsLock);
-        self.outOfOrderPackets++;
-        self.droppedPackets++;
-        os_unfair_lock_unlock(&_statsLock);
-        return;
-    }
-    uint32_t gap = (_lastUDPSeq > 0 && seq > _lastUDPSeq + 1) ? (seq - _lastUDPSeq - 1) : 0;
-    _lastUDPSeq = seq;
 
     // Decrypt 8-byte payload with AES-128-CTR
     uint8_t plain[8];
@@ -679,7 +723,7 @@ static inline uint64_t CPMonotonicNs(void) {
     CCCryptorRef cryptor = NULL;
     CCCryptorStatus st = CCCryptorCreateWithMode(
         kCCEncrypt, kCCModeCTR, kCCAlgorithmAES, ccNoPadding,
-        pkt, _udpSessionKey, 16, NULL, 0, 0, kCCModeOptionCTR_BE, &cryptor
+        pkt, sessionKey, 16, NULL, 0, 0, kCCModeOptionCTR_BE, &cryptor
     );
     if (st != kCCSuccess || !cryptor) {
         if (cryptor) CCCryptorRelease(cryptor);
@@ -695,6 +739,44 @@ static inline uint64_t CPMonotonicNs(void) {
     int16_t dx = (int16_t)CFSwapInt16LittleToHost((uint16_t)dxLE);
     int16_t dy = (int16_t)CFSwapInt16LittleToHost((uint16_t)dyLE);
     uint8_t buttonMask = plain[4];
+    uint8_t flags = plain[5];
+    BOOL isProbe = (flags & 0x01) != 0;
+
+    // Validate sequence number monotonically inside the active session
+    os_unfair_lock_lock(&_udpLock);
+    if (sid != _udpSessionID || seq <= _lastUDPSeq) {
+        os_unfair_lock_unlock(&_udpLock);
+        os_unfair_lock_lock(&_statsLock);
+        self.outOfOrderPackets++;
+        self.droppedPackets++;
+        self.udpMovementPacketsDropped++;
+        os_unfair_lock_unlock(&_statsLock);
+        return;
+    }
+    uint32_t gap = (_lastUDPSeq > 0 && seq > _lastUDPSeq + 1) ? (seq - _lastUDPSeq - 1) : 0;
+    _lastUDPSeq = seq;
+    os_unfair_lock_unlock(&_udpLock);
+
+    // Handle UDP path verification probe (can arrive before ownership grant)
+    if (isProbe) {
+        NSLog(@"[crosspointerd] UDP fast-path probe verified (sid=0x%08x seq=%u)", sid, seq);
+        NSData *ackData = [NSData dataWithBytes:&sidLE length:4];
+        [self sendMessageType:CPMessageTypeUDPProbeAck payload:ackData sequence:seq isUSB:NO];
+        os_unfair_lock_lock(&_statsLock);
+        self.bytesReceived += 36;
+        self.packetsReceived++;
+        _lastInputActivityNs = CPMonotonicNs();
+        os_unfair_lock_unlock(&_statsLock);
+        return;
+    }
+
+    if (!self.ownedByMac) {
+        os_unfair_lock_lock(&_statsLock);
+        self.droppedPackets++;
+        self.udpMovementPacketsDropped++;
+        os_unfair_lock_unlock(&_statsLock);
+        return;
+    }
 
     [self.hidDevice syncMouseButtonMask:buttonMask];
     [self.hidDevice sendMouseDeltaX:dx deltaY:dy];
@@ -704,11 +786,18 @@ static inline uint64_t CPMonotonicNs(void) {
     self.bytesReceived += 36;
     self.packetsReceived++;
     self.eventsInjected++;
+    uint64_t udpRx = ++self.udpMovementPacketsReceived;
+    self.lastDecodedDeltaX = dx;
+    self.lastDecodedDeltaY = dy;
     self.droppedPackets += gap;
     self.accumProcessUs += procUs;
     self.accumProcessCount++;
     _lastInputActivityNs = CPMonotonicNs();
     os_unfair_lock_unlock(&_statsLock);
+
+    if (udpRx == 1 || (udpRx % 500) == 0) {
+        NSLog(@"[crosspointerd] UDP move #%llu seq=%u dx=%d dy=%d mask=%u", udpRx, seq, dx, dy, buttonMask);
+    }
 }
 
 #pragma mark - Shared Control Protocol Parser
@@ -793,11 +882,13 @@ static inline uint64_t CPMonotonicNs(void) {
             uint8_t ack[40];
             memset(ack, 0, sizeof(ack));
             uint16_t portLE = CFSwapInt16HostToLittle(CP_WIFI_UDP_PORT);
+            os_unfair_lock_lock(&_udpLock);
             uint32_t sidLE = CFSwapInt32HostToLittle(_udpSessionID);
             memcpy(ack + 0, &portLE, 2);
             ack[2] = (uint8_t)self.hidDevice.backendType;
             memcpy(ack + 4, &sidLE, 4);
             memcpy(ack + 8, _udpSessionKey, 32);
+            os_unfair_lock_unlock(&_udpLock);
 
             [self sendMessageType:CPMessageTypeHandshakeAck payload:[NSData dataWithBytes:ack length:40] sequence:0 isUSB:isUSB];
             break;
@@ -885,6 +976,11 @@ static inline uint64_t CPMonotonicNs(void) {
         case CPInputEventTypeMouseMove:
         case CPInputEventTypeMouseDrag:
             [self.hidDevice sendMouseDeltaX:ev.deltaX deltaY:ev.deltaY];
+            os_unfair_lock_lock(&_statsLock);
+            self.tcpMovementPacketsReceived++;
+            self.lastDecodedDeltaX = ev.deltaX;
+            self.lastDecodedDeltaY = ev.deltaY;
+            os_unfair_lock_unlock(&_statsLock);
             break;
         case CPInputEventTypeMouseDown:
             [self.hidDevice sendMouseButton:ev.button pressed:YES];
@@ -1054,6 +1150,11 @@ static inline uint64_t CPMonotonicNs(void) {
                 self.eventsInjected = 0;
                 self.droppedPackets = 0;
                 self.outOfOrderPackets = 0;
+                self.udpMovementPacketsReceived = 0;
+                self.udpMovementPacketsDropped = 0;
+                self.tcpMovementPacketsReceived = 0;
+                self.lastDecodedDeltaX = 0;
+                self.lastDecodedDeltaY = 0;
                 self.errorsCount = 0;
                 self.prevPacketsReceived = 0;
                 self.prevEventsInjected = 0;
@@ -1085,6 +1186,11 @@ static inline uint64_t CPMonotonicNs(void) {
             @"eventsInjectedPerSec": @(self.eventsInjectedPerSec),
             @"droppedPackets": @(self.droppedPackets),
             @"outOfOrderPackets": @(self.outOfOrderPackets),
+            @"udpMovementPacketsReceived": @(self.udpMovementPacketsReceived),
+            @"udpMovementPacketsDropped": @(self.udpMovementPacketsDropped),
+            @"tcpMovementPacketsReceived": @(self.tcpMovementPacketsReceived),
+            @"lastDecodedDeltaX": @(self.lastDecodedDeltaX),
+            @"lastDecodedDeltaY": @(self.lastDecodedDeltaY),
             @"avgProcessUs": @(self.avgProcessUs),
             @"cpuTenthsPercent": @(self.cpuTenthsPercent),
             @"errors": @(self.errorsCount),

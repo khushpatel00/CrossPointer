@@ -270,7 +270,12 @@ class MainViewController: UIViewController {
             let sent = ByteCountFormatter.string(fromByteCount: Int64(s.bytesSent), countStyle: .binary)
             let received = ByteCountFormatter.string(fromByteCount: Int64(s.bytesReceived), countStyle: .binary)
             let cpu = String(format: "%.1f%%", Double(s.cpuTenthsPercent) / 10.0)
-            statisticsLabel.text = "RX rate: \(s.rxPacketsPerSec) pkt/s • HID injected: \(s.eventsInjectedPerSec) ev/s\nDropped: \(s.droppedPackets) • Out-of-order: \(s.outOfOrderPackets)\nDaemon proc: \(s.avgProcessUs) µs • CPU: \(cpu)\nBytes sent/recv: \(sent) / \(received)\nTotal packets: \(s.packetsReceived) • Errors: \(s.errors)"
+            let udpMove = s.udpMovementPacketsReceived ?? 0
+            let udpDrop = s.udpMovementPacketsDropped ?? 0
+            let tcpMove = s.tcpMovementPacketsReceived ?? 0
+            let dx = s.lastDecodedDeltaX ?? 0
+            let dy = s.lastDecodedDeltaY ?? 0
+            statisticsLabel.text = "RX rate: \(s.rxPacketsPerSec) pkt/s • HID injected: \(s.eventsInjectedPerSec) ev/s\nMove RX: UDP=\(udpMove) (drop \(udpDrop)) • TCP=\(tcpMove) • Δ(\(dx), \(dy))\nDropped: \(s.droppedPackets) • Out-of-order: \(s.outOfOrderPackets)\nDaemon proc: \(s.avgProcessUs) µs • CPU: \(cpu)\nBytes sent/recv: \(sent) / \(received)\nTotal packets: \(s.packetsReceived) • Errors: \(s.errors)"
         } else {
             pairingLabel.text = "Pairing Code: ------"
             regenPairingButton.isEnabled = false

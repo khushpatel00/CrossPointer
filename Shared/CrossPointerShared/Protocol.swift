@@ -60,6 +60,7 @@ public enum MessageType: UInt8 {
     case ownershipGrant = 0x21
     case ownershipRelease = 0x22
     case configUpdate = 0x30
+    case udpProbeAck = 0x31
     case ping = 0xF0
     case pong = 0xF1
     case telemetryReport = 0xF2

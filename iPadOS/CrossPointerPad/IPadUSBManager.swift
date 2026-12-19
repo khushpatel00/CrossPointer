@@ -50,6 +50,11 @@ struct DaemonStatusSnapshot: Decodable {
     let eventsInjectedPerSec: UInt32
     let droppedPackets: UInt64
     let outOfOrderPackets: UInt64
+    let udpMovementPacketsReceived: UInt64?
+    let udpMovementPacketsDropped: UInt64?
+    let tcpMovementPacketsReceived: UInt64?
+    let lastDecodedDeltaX: Int16?
+    let lastDecodedDeltaY: Int16?
     let avgProcessUs: UInt32
     let cpuTenthsPercent: UInt16
     let errors: UInt64

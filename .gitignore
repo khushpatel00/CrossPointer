@@ -6,4 +6,5 @@ build/
 .theos/
 packages/
 *.deb
+*.app/
 iPadOS/CrossPointerPad/main
